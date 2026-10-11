@@ -231,6 +231,8 @@ class Theme:
             "results": [],
             "page_title": None,
             "page_message": None,
+            "header_logo": "",
+            "copyright_text": "",
             "current_page": 1,
             "total_pages": None,
             "prev_page": None,

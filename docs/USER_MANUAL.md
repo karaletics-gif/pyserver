@@ -223,9 +223,8 @@ def check_pin(errors, form, request):
 | Themes | `/py-admin/themes.py` | Grid of installed themes with screenshot, Activate, Delete and Customize. Only one theme is active; activating one deactivates the rest. The active theme and its parent cannot be deleted. |
 | Add Theme | `/py-admin/theme-install.py` | Upload a `.zip` (extracted into `themes/`, optionally activated) or create a child theme. |
 | Patterns | `/py-admin/edit.py?post_type=pattern` | Reusable content snippets. |
-| Customize | `/py-admin/customize.py` | Site title, tagline, accent colour, additional CSS. |
+| Customize | `/py-admin/customize.py` | WordPress-style live Customizer: Site Identity, Colors, Fonts, Header Image, Background Image, Footer Copyright Text, Additional CSS, with Publish and device preview. Fully extensible through `customizer.*` hooks and filters. |
 | Widgets | `/py-admin/widgets.py` | Text or HTML widgets for the theme's widget areas (the Footer area is shown automatically). |
-| Fonts, Header, Background | `/py-admin/fonts.py`, `header.py`, `background.py` | Font choices, header text and logo, background colour and image. |
 | Menus | `/py-admin/nav-menus.py` | Primary and footer menus that replace the theme's default links. |
 | Theme File Editor | `/py-admin/theme-editor.py` | Edit theme files; Python files are syntax-checked and the active theme reloads on save. Disable with `DISALLOW_FILE_EDIT=true`. |
 
@@ -265,6 +264,8 @@ def bar(items, request):
 A registered type gets its own menu entry, list screen (`/py-admin/edit.py?post_type=event`), editor, dashboard count, and public URL (`/content/event/<slug>`, configurable with `view_url`). The full list of type options is documented in `cms/content/post_types.py`.
 
 ## 11. Themes
+
+See the full [Theme Module User Manual](THEME_MANUAL.md) for the Customizer, theme building, and all hooks and filters.
 
 Themes live in `themes/<name>/` with `index.html`, `editor.html`, `theme.py`, and an `assets/` folder served at `/themes/<name>/assets/<file>`. Bundled themes are **Default** and **Minimal**. To add one, copy a bundled theme folder, rename it, edit `theme.py` and the templates, then select it under Themes.
 

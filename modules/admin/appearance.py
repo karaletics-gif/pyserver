@@ -1,8 +1,8 @@
-"""
+﻿"""
 modules/admin/appearance.py – Appearance screens (WordPress-style).
 
-Themes (grid, upload zip, delete, activate), child themes, Patterns, Customize, Widgets,
-Fonts, Menus, Header, Background and the Theme File Editor.
+Themes (grid, upload zip, delete, activate), child themes, Patterns, Customize (see\r
+modules/admin/customizer.py), Widgets, Menus and the Theme File Editor.
 
 Site-wide settings made here are applied to every theme by core filters that survive
 theme switches: theme.context (menus, widgets, header vars) and theme.html (CSS and
@@ -18,53 +18,20 @@ from __future__ import annotations
 import html as html_lib
 import json
 import os
-import re
 
 from blocks.theme_loader import SCREENSHOTS, ThemeError
 from core import config
 from core.request import Request
 from core.response import Response
 from cms.settings.model import Setting
+from modules.admin import customizer
+from modules.admin.customizer import clean_url
 from modules.admin.menu import admin_url, submenu_item
 from modules.auth.permissions import require_capability
 
-FONTS = {
-    "": ("Theme default", ""),
-    "system": ("System UI", 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif'),
-    "serif": ("Serif (Georgia)", 'Georgia,"Times New Roman",serif'),
-    "sans": ("Sans-serif (Helvetica)", '"Helvetica Neue",Helvetica,Arial,sans-serif'),
-    "humanist": ("Humanist (Trebuchet)", '"Trebuchet MS","Lucida Grande",sans-serif'),
-    "mono": ("Monospace", 'ui-monospace,Consolas,"Courier New",monospace'),
-}
-_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
-_URL_BAD = re.compile(r"""[\s"'()<>\\]""")
 EDITABLE = {".html", ".css", ".js", ".py", ".json", ".txt", ".md"}
 MAX_EDIT_BYTES = 512 * 1024
 MAX_ITEMS = 100
-
-# key -> (label, type, help, choices)
-CUSTOMIZER = {
-    "customize": ("Customize", "customize", [
-        ("site_name", "Site Title", "text", "", None),
-        ("site_tagline", "Tagline", "text", "", None),
-        ("cz_accent", "Accent colour (links)", "color", "", None),
-        ("cz_custom_css", "Additional CSS", "textarea", "Added to every page after the theme styles.", None),
-    ]),
-    "fonts": ("Fonts", "fonts", [
-        ("cz_body_font", "Body font", "select", "", {k: v[0] for k, v in FONTS.items()}),
-        ("cz_heading_font", "Heading font", "select", "", {k: v[0] for k, v in FONTS.items()}),
-    ]),
-    "header": ("Header", "header", [
-        ("cz_header_text", "Header text", "text", "Available to themes as header_text.", None),
-        ("cz_header_logo", "Logo image URL", "url", "Use a file from the Media Library (for example /py-content/uploads/logo.png).", None),
-    ]),
-    "background": ("Background", "background", [
-        ("cz_bg_color", "Background colour", "color", "", None),
-        ("cz_bg_image", "Background image URL", "url", "Use a file from the Media Library.", None),
-    ]),
-}
-_PAGE_FOR = {"customize": "customize", "fonts": "fonts", "header": "header", "background": "background"}
-
 
 # ── Stored data helpers ──────────────────────────────────────────────────────
 
@@ -74,15 +41,6 @@ def _json_setting(key: str, default):
     except ValueError:
         return default
     return value if isinstance(value, type(default)) else default
-
-
-def clean_url(value: str) -> str | None:
-    value = value.strip()
-    if not value:
-        return ""
-    if _URL_BAD.search(value) or not (value.startswith("/") or value.startswith(("http://", "https://"))):
-        return None
-    return value
 
 
 def _indexed(form: dict, prefix: str, fields: tuple[str, ...]) -> list[dict]:
@@ -95,29 +53,6 @@ def _indexed(form: dict, prefix: str, fields: tuple[str, ...]) -> list[dict]:
 
 
 # ── Core filters applied to every theme ──────────────────────────────────────
-
-def customizer_css() -> str:
-    rules = []
-    accent = Setting.get_value("cz_accent", "")
-    if _COLOR.match(accent or ""):
-        rules.append(f":root{{--accent:{accent}}}a{{color:{accent}}}")
-    body_font = FONTS.get(Setting.get_value("cz_body_font", "") or "", FONTS[""])[1]
-    if body_font:
-        rules.append(f"body{{font-family:{body_font}}}")
-    heading_font = FONTS.get(Setting.get_value("cz_heading_font", "") or "", FONTS[""])[1]
-    if heading_font:
-        rules.append(f"h1,h2,h3,h4,h5,h6{{font-family:{heading_font}}}")
-    bg_color = Setting.get_value("cz_bg_color", "")
-    if _COLOR.match(bg_color or ""):
-        rules.append(f"body{{background-color:{bg_color}}}")
-    bg_image = Setting.get_value("cz_bg_image", "")
-    if bg_image and clean_url(bg_image):
-        rules.append(f"body{{background-image:url('{bg_image}');background-size:cover;background-attachment:fixed}}")
-    custom = (Setting.get_value("cz_custom_css", "") or "").replace("</", "<\\/")
-    if custom.strip():
-        rules.append(custom)
-    return "\n".join(rules)
-
 
 def _widget_html(area: str, widgets: list[dict]) -> str:
     parts = []
@@ -142,15 +77,13 @@ def _context_filter(ctx: dict) -> dict:
     ctx["menus"] = menus
     stored = _json_setting("widgets", {})
     ctx["widgets"] = {area: _widget_html(area, stored.get(area, [])) for area in stored}
-    ctx["header_text"] = Setting.get_value("cz_header_text", "") or ""
-    ctx["header_logo"] = Setting.get_value("cz_header_logo", "") or ""
-    return ctx
+    return customizer.template_context(ctx)
 
 
 def _html_filter(output: str) -> str:
-    css = customizer_css()
-    if css:
-        tag = f'<style id="py-customizer">{css}</style>'
+    css = customizer.build_css()
+    tag = customizer.head_html() + (f'<style id="py-customizer">{css}</style>' if css else "")
+    if tag:
         lowered = output.lower()
         head_end = lowered.find("</head>")
         output = output[:head_end] + tag + output[head_end:] if head_end != -1 else tag + output
@@ -183,10 +116,7 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
                    ("patterns", "Patterns", admin_url("edit", post_type="pattern"), None),
                    ("customize", "Customize", admin_url("customize"), "customize"),
                    ("widgets", "Widgets", admin_url("widgets"), "widgets"),
-                   ("fonts", "Fonts", admin_url("fonts"), "fonts"),
-                   ("menus", "Menus", admin_url("nav-menus"), "menus"),
-                   ("header", "Header", admin_url("header"), "header"),
-                   ("background", "Background", admin_url("background"), "background")]
+                   ("menus", "Menus", admin_url("nav-menus"), "menus")]
         if not config.DISALLOW_FILE_EDIT:
             entries.append(("editor", "Theme File Editor", admin_url("theme-editor"), None))
         return children + [submenu_item(label, link, key) for key, label, link, feature in entries
@@ -275,52 +205,33 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
             return flash_redirect(admin_url("themes"), f"{done} and activated. Other themes are now inactive.", "ok")
         return flash_redirect(admin_url("themes"), f"{done}.", "ok")
 
-    # ── Customize / Fonts / Header / Background ──────────────────────────────
+    # ── Customizer (live preview) ────────────────────────────────────────────
 
-    def _customizer(slug: str):
-        title, feature, fields = CUSTOMIZER[slug]
+    @router.any(admin_url("customize"))
+    @require_capability("manage_settings")
+    def customize_page(request: Request) -> Response:
+        if not supported("customize"):
+            return flash_redirect(admin_url("themes"), "The active theme does not support Customize.", "err")
+        if request.method == "POST":
+            _values, errors = customizer.save(request.form, request)
+            if errors:
+                return Response.json({"ok": False, "errors": errors}, status=422)
+            return Response.json({"ok": True})
+        preview = hooks.apply_filters("customizer.preview_url", "/", request)
+        return page(request, "customize.html", "appearance", "customize",
+                    sections=customizer.get_sections(request), values=customizer.saved_values(request),
+                    positions=customizer.POSITIONS, preview_url=preview,
+                    active_theme=loader.active, themes_url=admin_url("themes"),
+                    preview_endpoint=admin_url("customize-preview"), save_endpoint=admin_url("customize"))
 
-        @router.any(admin_url(slug))
-        @require_capability("manage_settings")
-        def handler(request: Request) -> Response:
-            if not supported(feature):
-                return flash_redirect(admin_url("themes"), f"The active theme does not support {title}.", "err")
-            error = None
-            if request.method == "POST":
-                values = {}
-                for key, _label, kind, _help, choices in fields:
-                    raw = request.form.get(key, "")
-                    if kind == "color":
-                        raw = raw.strip()
-                        if raw and not _COLOR.match(raw):
-                            error = f"{_label}: use a hex colour such as #3858e9."
-                    elif kind == "url":
-                        cleaned = clean_url(raw)
-                        if cleaned is None:
-                            error = f"{_label}: enter a path starting with / or an http(s) address."
-                        raw = cleaned or ""
-                    elif kind == "select" and raw not in choices:
-                        error = f"{_label}: choose one of the listed options."
-                    elif kind == "textarea":
-                        raw = raw[:20000]
-                    else:
-                        raw = raw.strip()[:200]
-                    values[key] = raw
-                if not error:
-                    for key, value in values.items():
-                        Setting.set_value(key, value)
-                    return flash_redirect(admin_url(slug), f"{title} saved.", "ok")
-            current = [{
-                "key": key, "label": label, "type": kind, "help": help_text,
-                "choices": list((choices or {}).items()),
-                "value": (request.form.get(key) if error else Setting.get_value(key, "")) or "",
-            } for key, label, kind, help_text, choices in fields]
-            return page(request, "customize.html", "appearance", slug, title=title,
-                        fields=current, error=error, action=admin_url(slug))
-        return handler
+    @router.post(admin_url("customize-preview"))
+    @require_capability("manage_settings")
+    def customize_preview(request: Request) -> Response:
+        values = customizer.preview_values(request.form, request)
+        return Response(body=customizer.build_css(values), content_type="text/css; charset=utf-8")
 
-    for _slug in CUSTOMIZER:
-        _customizer(_slug)
+    for _old in ("fonts", "header", "background"):
+        router.any(admin_url(_old))(lambda request: Response.redirect(admin_url("customize")))
 
     # ── Menus ────────────────────────────────────────────────────────────────
 

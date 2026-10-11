@@ -1,23 +1,88 @@
-<?py extend("layout.html") ?>
-<?py block "title": ?><?= title ?><?py endblock ?>
-<?py block "content": ?>
-<h1 class="heading"><?= title ?></h1>
-<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
-<section class="card"><div class="inside">
-  <form method="POST" action="<?= action ?>">
-    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
-    <?py for f in fields: ?>
-    <div class="form-field">
-      <label for="<?= f['key'] ?>"><?= f['label'] ?></label>
-      <?py if f['type'] == 'textarea': ?><textarea id="<?= f['key'] ?>" name="<?= f['key'] ?>" rows="10" style="font-family:monospace"><?= f['value'] ?></textarea>
-      <?py elif f['type'] == 'select': ?><select id="<?= f['key'] ?>" name="<?= f['key'] ?>"><?py for value, label in f['choices']: ?><option value="<?= value ?>"<?py if value == f['value']: ?> selected<?py end ?>><?= label ?></option><?py end ?></select>
-      <?py elif f['type'] == 'color': ?><input type="text" id="<?= f['key'] ?>" name="<?= f['key'] ?>" class="regular-text" placeholder="#3858e9" value="<?= f['value'] ?>">
-      <?py else: ?><input type="text" id="<?= f['key'] ?>" name="<?= f['key'] ?>" class="regular-text" value="<?= f['value'] ?>">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customize &lsaquo; <?= site_name ?> &#8212; PyServer</title>
+  <link rel="stylesheet" href="/py-admin/assets/customize.css">
+</head>
+<body class="py-customizer-screen" data-save="<?= save_endpoint ?>" data-preview="<?= preview_endpoint ?>">
+<form id="cz-form" autocomplete="off">
+<input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+<aside id="cz-panel">
+  <div class="cz-top">
+    <a class="cz-close" href="<?= themes_url ?>" title="Close">&times;</a>
+    <span id="cz-status" class="cz-status">Published</span>
+    <button type="submit" id="cz-publish" class="cz-publish" disabled>Publish</button>
+  </div>
+
+  <div id="cz-main" class="cz-view">
+    <div class="cz-info">You are customizing<strong><?= site_name ?></strong></div>
+    <div class="cz-theme">Active theme<strong><?= active_theme.name ?></strong>
+      <a class="cz-btn" href="<?= themes_url ?>">Change</a></div>
+    <ul class="cz-list">
+      <?py for s in sections: ?>
+      <?py if s['link']: ?>
+      <li><a href="<?= s['link'] ?>"><?= s['title'] ?><span>&rsaquo;</span></a></li>
+      <?py else: ?>
+      <li><button type="button" data-open="<?= s['id'] ?>"><?= s['title'] ?><span>&rsaquo;</span></button></li>
       <?py end ?>
-      <?py if f['help']: ?><div class="muted"><?= f['help'] ?></div><?py end ?>
+      <?py end ?>
+    </ul>
+  </div>
+
+  <?py for s in sections: ?>
+  <?py if not s['link']: ?>
+  <div class="cz-view cz-section" id="cz-s-<?= s['id'] ?>" hidden>
+    <div class="cz-head"><button type="button" class="cz-back" data-back>&lsaquo;</button>
+      <div><small>Customizing</small><h2><?= s['title'] ?></h2></div></div>
+    <div class="cz-body">
+      <?py if s['description']: ?><p class="cz-help"><?= s['description'] ?></p><?py end ?>
+      <?py for c in s['controls']: ?>
+      <div class="cz-control" data-type="<?= c['type'] ?>">
+        <?py if c['type'] == 'checkbox': ?>
+        <label><input type="checkbox" name="<?= c['key'] ?>" value="1"<?py if values.get(c['key']): ?> checked<?py end ?>> <?= c['label'] ?></label>
+        <?py elif c['type'] == 'html': ?>
+        <?=! c['default'] ?>
+        <?py else: ?>
+        <label for="cz-<?= c['key'] ?>"><?= c['label'] ?></label>
+        <?py if c['type'] == 'textarea': ?>
+        <textarea id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>" rows="8"><?= values.get(c['key'], '') ?></textarea>
+        <?py elif c['type'] == 'select': ?>
+        <select id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>"><?py for value, label in c['choices']: ?><option value="<?= value ?>"<?py if value == values.get(c['key']): ?> selected<?py end ?>><?= label ?></option><?py end ?></select>
+        <?py elif c['type'] == 'color': ?>
+        <div class="cz-color"><input type="color" data-color-for="cz-<?= c['key'] ?>" value="<?= values.get(c['key']) or '#ffffff' ?>">
+          <input type="text" id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>" placeholder="#3858e9" value="<?= values.get(c['key'], '') ?>"></div>
+        <?py elif c['type'] == 'position': ?>
+        <input type="hidden" id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>" value="<?= values.get(c['key']) or 'center' ?>">
+        <div class="cz-grid" data-grid-for="cz-<?= c['key'] ?>">
+          <?py for p in positions: ?><button type="button" data-pos="<?= p ?>" title="<?= p ?>"<?py if p == values.get(c['key']): ?> class="on"<?py end ?>></button><?py end ?>
+        </div>
+        <?py elif c['type'] == 'image': ?>
+        <input type="text" id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>" placeholder="/py-content/uploads/image.png" value="<?= values.get(c['key'], '') ?>">
+        <img class="cz-thumb" data-thumb-for="cz-<?= c['key'] ?>" alt="" src="<?= values.get(c['key'], '') ?>"<?py if not values.get(c['key']): ?> hidden<?py end ?>>
+        <a class="cz-link" href="/py-admin/upload.py" target="_blank">Upload in Media Library</a>
+        <?py else: ?>
+        <input type="text" id="cz-<?= c['key'] ?>" name="<?= c['key'] ?>" value="<?= values.get(c['key'], '') ?>">
+        <?py end ?>
+        <?py end ?>
+        <?py if c['help']: ?><p class="cz-help"><?= c['help'] ?></p><?py end ?>
+      </div>
+      <?py end ?>
     </div>
-    <?py end ?>
-    <button class="button button-primary">Save Changes</button>
-  </form>
-</div></section>
-<?py endblock ?>
+  </div>
+  <?py end ?>
+  <?py end ?>
+
+  <div class="cz-bottom">
+    <button type="button" id="cz-hide">&#9664; Hide Controls</button>
+    <span class="cz-devices"><button type="button" data-device="desktop" class="on">Desktop</button><button type="button" data-device="tablet">Tablet</button><button type="button" data-device="mobile">Mobile</button></span>
+  </div>
+</aside>
+</form>
+
+<main id="cz-preview"><iframe id="cz-frame" title="Preview" src="<?= preview_url ?>"></iframe></main>
+<div id="cz-error" class="cz-error" hidden></div>
+<script src="/py-admin/assets/customize.js"></script>
+</body>
+</html>
