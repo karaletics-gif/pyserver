@@ -30,6 +30,11 @@
       <input type="password" id="password" name="password"
              placeholder="••••••••" required autocomplete="current-password">
     </div>
+    <div class="form-group">
+      <label for="totp_code">Two-factor code <span style="color:var(--muted);font-weight:400">(if enabled)</span></label>
+      <input type="text" id="totp_code" name="totp_code"
+             placeholder="123456 or backup code" autocomplete="one-time-code">
+    </div>
     <button type="submit" style="width:100%; margin-top:8px">Sign in</button>
   </form>
 

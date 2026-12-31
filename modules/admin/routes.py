@@ -921,32 +921,82 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             revoke_all_application_passwords,
             revoke_application_password,
         )
+        from modules.auth.passwords import verify_password
         from modules.auth.service import cancel_email_change, get_pending_email_change, request_email_change
+        from modules.auth.two_factor import (
+            cancel_2fa_setup,
+            confirm_2fa_setup,
+            count_backup_codes,
+            disable_2fa,
+            get_pending_2fa_setup,
+            is_2fa_enabled,
+            reset_backup_codes,
+            start_2fa_setup,
+            verify_user_2fa,
+        )
         user = request.user
         error = None
         new_app_pw = None
+        new_2fa_backup_codes = None
+        issuer = Setting.get_value("site_name", "PyServer") or "PyServer"
         colors = ("fresh", "light", "blue", "coffee", "ectoplasm", "midnight", "ocean", "sunrise")
+
+        def _verified_2fa_factor() -> bool:
+            cur_pw = request.form.get("current_password", "")
+            code = request.form.get("totp_code", "").strip()
+            if cur_pw and verify_password(cur_pw, user.password):
+                return True
+            if code and verify_user_2fa(user.id, code):
+                return True
+            return False
+
         if request.method == "POST":
             action = request.form.get("action", "")
             if action == "logout_others":
                 cur_tok = sessions.extract_token(request)
                 removed = sessions.delete_for_user(user.id, exclude_token=cur_tok)
                 return flash_redirect(url("profile"), f"Signed out of {removed} other session(s).", "ok")
-            if action == "cancel_email_change":
+            if action == "start_2fa":
+                start_2fa_setup(user.id, user.email, issuer=issuer)
+            elif action == "cancel_2fa":
+                cancel_2fa_setup(user.id)
+                return flash_redirect(url("profile"), "Two-factor setup cancelled.", "ok")
+            elif action == "confirm_2fa":
+                confirmed = confirm_2fa_setup(user.id, request.form.get("totp_code", ""))
+                if confirmed is None:
+                    error = "Invalid 6-digit verification code. Check your authenticator app and try again."
+                else:
+                    new_2fa_backup_codes = confirmed["backup_codes"]
+            elif action == "regenerate_backup_codes":
+                if not is_2fa_enabled(user.id):
+                    error = "Two-factor authentication is not enabled."
+                elif not _verified_2fa_factor():
+                    error = "Enter your current password or a valid 2FA code to regenerate backup codes."
+                else:
+                    new_2fa_backup_codes = reset_backup_codes(user.id)
+            elif action == "disable_2fa":
+                if not is_2fa_enabled(user.id):
+                    return flash_redirect(url("profile"), "Two-factor authentication is already disabled.", "ok")
+                if not _verified_2fa_factor():
+                    error = "Enter your current password or a valid 2FA code to disable two-factor authentication."
+                else:
+                    disable_2fa(user.id)
+                    return flash_redirect(url("profile"), "Two-factor authentication disabled.", "ok")
+            elif action == "cancel_email_change":
                 cancel_email_change(user.id)
                 return flash_redirect(url("profile"), "Pending email change cancelled.", "ok")
-            if action == "add_meta":
+            elif action == "add_meta":
                 mk = request.form.get("meta_key", "").strip()
                 if mk and not mk.startswith("_"):
                     update_meta("user", user.id, mk, request.form.get("meta_value", ""))
                     return flash_redirect(url("profile"), "Custom field saved.", "ok")
                 return flash_redirect(url("profile"), "Meta key must be non-empty and cannot start with '_'.", "err")
-            if action == "delete_meta":
+            elif action == "delete_meta":
                 mk = request.form.get("meta_key", "")
                 if mk and not mk.startswith("_"):
                     delete_meta("user", user.id, mk)
                 return flash_redirect(url("profile"), "Custom field deleted.", "ok")
-            if action == "create_app_password":
+            elif action == "create_app_password":
                 ap_name = request.form.get("app_password_name", "").strip()
                 try:
                     raw_pw, info = create_application_password(user.id, ap_name)
@@ -1017,6 +1067,10 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             user_meta={k: v for k, v in raw_meta.items() if not k.startswith("_")},
             app_passwords=list_application_passwords(user.id),
             new_app_pw=new_app_pw,
+            twofa_enabled=is_2fa_enabled(user.id),
+            twofa_pending=(None if is_2fa_enabled(user.id) else get_pending_2fa_setup(user.id, user.email, issuer=issuer)),
+            twofa_backup_count=(count_backup_codes(user.id) if is_2fa_enabled(user.id) else 0),
+            new_2fa_backup_codes=new_2fa_backup_codes,
         )
 
     # ── Tools and settings ───────────────────────────────────────────────────

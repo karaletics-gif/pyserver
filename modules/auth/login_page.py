@@ -70,6 +70,10 @@ def _default_fields(form: dict) -> list[dict]:
         {"name": "password", "label": "Password", "type": "password",
          "placeholder": "", "autocomplete": "current-password",
          "required": True, "value": ""},
+        {"name": "totp_code", "label": "Two-factor code (if enabled)", "type": "text",
+         "placeholder": "123456 or backup code", "autocomplete": "one-time-code",
+         "required": False, "value": "",
+         "help": "Leave blank unless two-factor authentication is enabled on your account."},
     ]
 
 

@@ -74,6 +74,47 @@
   <?py else: ?><p class="muted">No application passwords created yet.</p><?py end ?>
 </div></section>
 
+<section class="card"><h2>Two-Factor Authentication (TOTP)</h2><div class="inside">
+  <?py if locals().get("new_2fa_backup_codes"): ?>
+    <div class="notice notice-success">
+      <p><strong>Save your single-use backup codes now</strong> — they will not be shown again:</p>
+      <p style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+        <?py for bc in new_2fa_backup_codes: ?><code><?= bc ?></code><?py end ?>
+      </p>
+    </div>
+  <?py end ?>
+  <?py if locals().get("twofa_enabled"): ?>
+    <p>Status: <strong>Enabled</strong> &middot; Remaining backup codes: <strong><?= locals().get("twofa_backup_count", 0) ?></strong></p>
+    <form method="POST" action="/py-admin/profile.py" style="margin-bottom:12px">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <div class="search-box" style="flex-wrap:wrap;gap:8px;align-items:center">
+        <input type="password" name="current_password" placeholder="Current password" autocomplete="current-password">
+        <span class="muted">or</span>
+        <input type="text" name="totp_code" placeholder="6-digit code / backup code" autocomplete="one-time-code">
+        <button class="button" type="submit" name="action" value="regenerate_backup_codes">Regenerate Backup Codes</button>
+        <button class="button button-link-delete" type="submit" name="action" value="disable_2fa">Disable 2FA</button>
+      </div>
+    </form>
+  <?py elif locals().get("twofa_pending"): ?>
+    <p>Add this key to your authenticator app (TOTP, 6 digits, 30-second step), then enter the current 6-digit code to activate:</p>
+    <p>Secret Key: <code id="py-2fa-secret"><?= twofa_pending['secret'] ?></code></p>
+    <p style="word-break:break-all">Provisioning URI: <code id="py-2fa-uri"><?= twofa_pending['uri'] ?></code></p>
+    <form method="POST" action="/py-admin/profile.py" class="search-box" style="flex-wrap:wrap;gap:8px;align-items:center">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="text" name="totp_code" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" required>
+      <button class="button button-primary" type="submit" name="action" value="confirm_2fa">Verify &amp; Enable 2FA</button>
+      <button class="button" type="submit" name="action" value="cancel_2fa" formnovalidate>Cancel</button>
+    </form>
+  <?py else: ?>
+    <p class="muted">Protect your account with a time-based one-time password (RFC 6238) authenticator app and single-use backup codes.</p>
+    <form method="POST" action="/py-admin/profile.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="start_2fa">
+      <button class="button button-primary" type="submit">Set Up Two-Factor Authentication</button>
+    </form>
+  <?py end ?>
+</div></section>
+
 <section class="card"><h2>Sessions</h2><div class="inside">
   <p>Active sessions for your account: <strong><?= session_count ?></strong></p>
   <form method="POST" action="/py-admin/profile.py">

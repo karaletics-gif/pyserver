@@ -22,6 +22,7 @@ from database.meta import delete_meta, get_meta, update_meta
 _ENABLED_KEY = "_2fa_enabled"
 _SECRET_KEY = "_2fa_secret"
 _BACKUP_KEY = "_2fa_backup_codes"
+_PENDING_KEY = "_2fa_pending_secret"
 
 
 def generate_totp_secret(length_bytes: int = 20) -> str:
@@ -93,6 +94,55 @@ def disable_2fa(user_id: int) -> None:
     delete_meta("user", uid, _ENABLED_KEY)
     delete_meta("user", uid, _SECRET_KEY)
     delete_meta("user", uid, _BACKUP_KEY)
+    delete_meta("user", uid, _PENDING_KEY)
+
+
+def start_2fa_setup(user_id: int, account: str, issuer: str = "PyServer") -> dict:
+    """Create and persist a pending TOTP secret without enabling 2FA yet."""
+    uid = int(user_id)
+    sec = generate_totp_secret()
+    update_meta("user", uid, _PENDING_KEY, sec)
+    return {"secret": sec, "uri": provisioning_uri(sec, account, issuer=issuer)}
+
+
+def get_pending_2fa_setup(user_id: int, account: str, issuer: str = "PyServer") -> dict | None:
+    sec = get_meta("user", int(user_id), _PENDING_KEY) or ""
+    if not sec:
+        return None
+    return {"secret": sec, "uri": provisioning_uri(sec, account, issuer=issuer)}
+
+
+def cancel_2fa_setup(user_id: int) -> None:
+    delete_meta("user", int(user_id), _PENDING_KEY)
+
+
+def confirm_2fa_setup(user_id: int, code: str, *, for_time: float | None = None) -> dict | None:
+    """Verify *code* against the pending secret; enable 2FA and return backup codes on match."""
+    uid = int(user_id)
+    sec = get_meta("user", uid, _PENDING_KEY) or ""
+    if not sec or not verify_totp(sec, code, for_time=for_time):
+        return None
+    delete_meta("user", uid, _PENDING_KEY)
+    return enable_2fa(uid, secret=sec)
+
+
+def count_backup_codes(user_id: int) -> int:
+    stored = get_meta("user", int(user_id), _BACKUP_KEY) or "[]"
+    try:
+        hashes = json.loads(stored)
+        return len(hashes) if isinstance(hashes, list) else 0
+    except (ValueError, TypeError):
+        return 0
+
+
+def reset_backup_codes(user_id: int, count: int = 8) -> list[str]:
+    """Replace single-use backup codes for a user who currently has 2FA enabled."""
+    uid = int(user_id)
+    if not is_2fa_enabled(uid):
+        raise ValueError("Two-factor authentication is not enabled.")
+    codes = generate_backup_codes(count)
+    update_meta("user", uid, _BACKUP_KEY, json.dumps([_hash_backup(c) for c in codes]))
+    return codes
 
 
 def verify_user_2fa(user_id: int, code: str, *, for_time: float | None = None) -> bool:
