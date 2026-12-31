@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 30/30 Suites Passing)
+## Test Suite Status (All Green — 31/31 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -37,6 +37,16 @@
 | **Phase 3.4 Cache, Transients, ETag/Gzip & Search Smoke** | **`python tests/smoke_phase3_cache_search.py`** | **PASS (`0`)** |
 | **Phase 3.5 Customizer, Menus, Widgets & Preview Smoke** | **`python tests/smoke_phase3_appearance.py`** | **PASS (`0`)** |
 | **Phase 3.6 CLI, i18n/RTL, 2FA, Audit Log, CSP & A11y Smoke** | **`python tests/smoke_phase3_ops_i18n_sec.py`** | **PASS (`0`)** |
+| **Phase 4.1 Block Grammar, Registry & Patterns Smoke** | **`python tests/smoke_phase4_blocks.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 4.1 — Block Grammar, Pure-Python Registry, Core Blocks, Synced Patterns & REST API)
+
+- [x] Block Grammar parser & round-trip serializer (`blocks/registry.py`): `has_blocks()`, `parse_blocks()`, `serialize_block()`, `serialize_blocks()` handling paired/nested/self-closing `<!-- wp:... -->` blocks, JSON attrs, short-name normalization (`paragraph` → `core/paragraph`), and resilient closing-tag unwinding — smoke tested
+- [x] Pure-Python Block Registry & Renderer (`blocks/registry.py`, `cookie/formatting.py`): `register_block_type()`, `unregister_block_type()`, `get_block_type()`, `register_block_style()`, `render_block()`, `do_blocks()`, `render_block` filter, recursion depth guard, and per-slot KSES sanitization for untrusted authors inside `render_content()` — smoke tested
+- [x] Core Block Library (23 blocks): 15 static content/layout/media blocks + 8 dynamic server-side blocks (`core/spacer`, `core/separator`, `core/search`, `core/latest-posts`, `core/categories`, `core/archives`, `core/site-title`, `core/block` synced pattern ref) — smoke tested
+- [x] Patterns & Synced Patterns (`blocks/registry.py`, `modules/api/wp_v2.py`): starter patterns & categories (`featured`, `layout`, `call-to-action`, `synced`), `load_theme_patterns()` (`patterns/*.json`), live DB `pattern` CPT merging, and REST endpoints (`/api/blocks`, `/api/blocks/<id>`, `/api/block-types`, `/api/block-types/<ns>/<name>`, `/api/block-patterns/patterns`, `/api/block-patterns/categories`, also proxied under `/wp-json/wp/v2/*`) — smoke tested
 
 ---
 
@@ -290,7 +300,7 @@
 16. [x] **CLI (`pywp`), i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, CSP, Accessibility** — completed in Phase 3.6 (core/theme/plugin auto-updater w/ rollback & full UI string wrapping into `__(...)` remain optional enhancements)
 
 ### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs
-17. [ ] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns**
+17. [x] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns** — completed in Phase 4.1 (`blocks/registry.py`, 23 core blocks, `core/block` synced patterns w/ cycle guard, `/wp-json/wp/v2/blocks` + `/block-types` + `/block-patterns/*`; visual JS block canvas editor optional later)
 18. [ ] **`theme.json`, Global Styles (responsive + form styling), Site Editor/FSE, Font Library**
 19. [ ] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, DataViews/DataForm, Entity Fields/Actions API, Command Palette, SVG Icon API, Notes, `/random/`**
 20. [ ] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)**

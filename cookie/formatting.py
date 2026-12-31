@@ -110,13 +110,16 @@ def render_content(
     """Run the full WordPress-style content rendering pipeline and return safe HTML."""
     content = raw_content or ""
     content = hooks.apply_filters("the_content.pre", content, post)
-    if autop:
-        content = wpautop(content)
-    if run_shortcodes:
-        content = shortcode_unautop(content)
-    if sanitize:
-        unfiltered = author_allows_unfiltered(post) if (allow_unfiltered is None and post is not None) else bool(allow_unfiltered)
-        if not unfiltered:
+    unfiltered = author_allows_unfiltered(post) if (allow_unfiltered is None and post is not None) else bool(allow_unfiltered)
+    from blocks.registry import do_blocks, has_blocks
+    if has_blocks(content):
+        content = do_blocks(content, context={"allow_unfiltered": (not sanitize) or unfiltered, "post": post})
+    else:
+        if autop:
+            content = wpautop(content)
+        if run_shortcodes:
+            content = shortcode_unautop(content)
+        if sanitize and not unfiltered:
             content = sanitize_html(content, profile="post")
     if run_shortcodes:
         content = do_shortcode(content)

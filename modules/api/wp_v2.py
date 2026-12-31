@@ -347,6 +347,115 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
     def api_widgets(request: Request) -> Response:
         return Response.json({"data": _json_setting("widgets", {})})
 
+    # ── Block Types, Patterns & Reusable/Synced Blocks ────────────────────────
+
+    @router.get("/api/block-types")
+    def api_block_types(request: Request) -> Response:
+        from blocks.registry import block_registry
+        cat = request.query_string.get("category", "").strip() or None
+        return Response.json({"data": block_registry.list_public(category=cat)})
+
+    @router.get("/api/block-types/<namespace>/<name>")
+    def api_block_type_detail(request: Request, namespace: str, name: str) -> Response:
+        from blocks.registry import block_registry
+        spec = block_registry.get(f"{namespace}/{name}")
+        if not spec:
+            return _json_err("Block type not found.", "NOT_FOUND", 404)
+        data = {k: v for k, v in spec.items() if k != "render_callback"}
+        return Response.json({"data": data})
+
+    @router.get("/api/block-patterns/patterns")
+    def api_block_patterns(request: Request) -> Response:
+        from blocks.registry import list_all_patterns
+        cat = request.query_string.get("category", "").strip() or None
+        return Response.json({"data": list_all_patterns(category=cat)})
+
+    @router.get("/api/block-patterns/categories")
+    def api_block_pattern_categories(request: Request) -> Response:
+        from blocks.registry import block_registry
+        return Response.json({"data": block_registry.list_pattern_categories()})
+
+    def _pattern_to_dict(p: Post) -> dict:
+        return {
+            "id": p.id,
+            "title": p.title,
+            "slug": p.slug,
+            "status": p.status,
+            "content": p.body or "",
+            "excerpt": p.excerpt or "",
+            "author_id": p.author_id,
+            "created_at": p.created_at,
+        }
+
+    @router.route("/api/blocks", methods=["GET", "POST"])
+    def api_blocks(request: Request) -> Response:
+        if request.method == "GET":
+            qs = QuerySet(Post).filter(content_type="pattern")
+            if not (request.is_authenticated and can(request.user, "edit_posts")):
+                qs = qs.filter(status="published")
+            rows = qs.order_by("-id").all()
+            return Response.json({"data": [_pattern_to_dict(p) for p in rows], "total": len(rows)})
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "edit_posts"):
+            return _json_err("Requires edit_posts capability.", "FORBIDDEN", 403)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        title = str(raw.get("title") or "").strip()
+        if not title:
+            return _json_err("title is required.", "VALIDATION_ERROR", 400)
+        from cms.content.slugs import unique_slug
+        status = str(raw.get("status") or "published").strip()
+        if status not in ("draft", "published"):
+            status = "published"
+        content = str(raw.get("content") or raw.get("body") or "")
+        p = QuerySet(Post).create(
+            title=title,
+            slug=unique_slug(str(raw.get("slug") or title), table="posts"),
+            body=content,
+            excerpt=str(raw.get("excerpt") or ""),
+            content_type="pattern",
+            author_id=request.user.id,
+            status=status,
+            revision=1,
+        )
+        return Response.json({"data": _pattern_to_dict(p)}, status=201)
+
+    @router.route("/api/blocks/<block_id>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_block_detail(request: Request, block_id: str) -> Response:
+        try:
+            bid = int(block_id)
+        except ValueError:
+            return _json_err("Invalid block ID.", "INVALID_PARAM", 400)
+        p = QuerySet(Post).filter(id=bid, content_type="pattern").first()
+        if not p:
+            return _json_err("Block pattern not found.", "NOT_FOUND", 404)
+        if request.method == "GET":
+            if p.status != "published" and not (request.is_authenticated and can(request.user, "edit_posts")):
+                return _json_err("Block pattern not found.", "NOT_FOUND", 404)
+            return Response.json({"data": _pattern_to_dict(p)})
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "edit_posts"):
+            return _json_err("Requires edit_posts capability.", "FORBIDDEN", 403)
+        if request.method == "DELETE":
+            p.delete()
+            return Response.json({"deleted": True, "id": bid})
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        if "title" in raw and str(raw["title"]).strip():
+            p.title = str(raw["title"]).strip()
+        if "content" in raw or "body" in raw:
+            p.body = str(raw.get("content", raw.get("body", "")))
+        if "excerpt" in raw:
+            p.excerpt = str(raw["excerpt"] or "")
+        if "status" in raw and str(raw["status"]) in ("draft", "published"):
+            p.status = str(raw["status"])
+        p.save()
+        return Response.json({"data": _pattern_to_dict(p)})
+
     # ── Batch v1 endpoint ─────────────────────────────────────────────────────
 
     @router.get("/api/site-health")
