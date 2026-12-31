@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 17/17 Suites Passing)
+## Test Suite Status (All Green — 18/18 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -24,6 +24,17 @@
 | **Phase 1.2 Taxonomies Smoke** | **`python tests/smoke_phase1_taxonomies.py`** | **PASS (`0`)** |
 | **Phase 1.3 Lifecycle Smoke** | **`python tests/smoke_phase1_lifecycle.py`** | **PASS (`0`)** |
 | **Phase 1.4 Content Pipeline Smoke** | **`python tests/smoke_phase1_content_pipeline.py`** | **PASS (`0`)** |
+| **Phase 1.5 Mail, HTTP, Cron & Auth Smoke** | **`python tests/smoke_phase1_infra_auth.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.5 — Email, Outbound HTTP, Cron, Password Reset & Email Verification)
+
+- [x] Mail API (`blocks/mail.py`, `wp_mail()` equivalent): stdlib `smtplib` (STARTTLS/SSL/plain), lazy env config (`MAIL_BACKEND=smtp|log|memory`, `SMTP_*`, `MAIL_FROM`), multipart text/HTML + attachments, CR/LF header-injection stripping, `mail.pre_send` filter & `mail.sent` hook, and in-memory outbox for tests — smoke tested
+- [x] Outbound HTTP client (`blocks/http_client.py`, `wp_remote_get()`/`wp_remote_post()` equivalent): stdlib `urllib` + TLS verification, strict SSRF private/loopback/link-local/IPv4-mapped-IPv6 blocking, redirect re-validation & cap, `User-Agent`, timeout, and `max_bytes` response size cap — smoke tested
+- [x] DB-backed Cron scheduler (`blocks/cron.py`, `WP-Cron` equivalent): `py_options.cron` persistence, `schedule_event`, `schedule_single_event`, `next_scheduled`, `unschedule_event`, `clear_scheduled_hook`, `list_scheduled_events`, `cron.schedules` filter, thread lock + DB `doing_cron` lease, exception isolation, recurring `cron.publish_scheduled` & 30-day `cron.purge_trash` default jobs, optional daemon thread (`DISABLE_PY_CRON`), and `CRON_SECRET`-protected `/py-cron.py` endpoint (`app.py`) — smoke tested
+- [x] Forgot / Reset Password flow (`modules/auth/service.py`, `app.py`, `templates/forgot_password.html`, `templates/reset_password.html`, `templates/login.html`): anti-enumeration `/forgot-password`, SHA-256-hashed expiring single-use token stored in `user_activation_key`, constant-time verification, session revocation on reset, and maintenance-mode bypass — smoke tested
+- [x] Email Change Verification (`modules/auth/service.py`, `app.py`, `modules/admin/routes.py`, `templates/admin/profile.html`): pending change stored hashed in `py_usermeta._pending_email_change`, confirmation email, pending notice & Cancel action on `/py-admin/profile.py`, and `GET /account/verify-email?token=...` updating DB + active session — smoke tested
 
 ---
 
@@ -133,10 +144,10 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1.5+: Remaining Core Single-Site CMS Parity
+### Next Batch — Phase 1.6 & Phase 2: Polish, Comments, Media, Discovery & Settings
 1. [x] **Content Lifecycle** — completed in Phase 1.3 (background cron 30-day trash auto-purge, month/year filter, author/date picker in theme editor, revision limit cap, Notes & `/random/` remain in later phases)
 2. [x] **Rich Content & Sanitization Pipeline** — completed in Phase 1.4 (Block Editor/FSE/oEmbed/readability helpers remain in later phases)
-3. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
+3. [x] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`) + Forgot/Reset Password + Email Verification** — completed in Phase 1.5
 4. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings

@@ -57,6 +57,8 @@ from modules.auth.service     import (
     login    as auth_login,
     logout   as auth_logout,
     change_password, update_role,
+    request_password_reset, verify_reset_token, reset_password,
+    confirm_email_change,
     AuthError, RegistrationError,
 )
 
@@ -692,6 +694,90 @@ def logout(request: Request) -> Response:
     resp.set_cookie(sessions.clear_cookie())
     return resp
 
+def _base_url(request: Request) -> str:
+    host = request.header("Host", f"{config.HOST}:{config.PORT}")
+    proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
+    return f"{proto}://{host}"
+
+@router.any("/forgot-password")
+def forgot_password_page(request: Request) -> Response:
+    if request.method == "GET":
+        resp = Response.html("")
+        tok = issue_anon_csrf(request, resp)
+        resp.body = admin_render("forgot_password.html", request, {"message": None, "error": None, "csrf_token": tok})
+        return resp
+    ident = request.form.get("identifier", "").strip()
+    if ident:
+        request_password_reset(ident, base_url=_base_url(request))
+    return Response.html(admin_render("forgot_password.html", request, {
+        "message": "If an account matches that email or username, a password reset link has been sent.",
+        "error": None,
+    }))
+
+@router.any("/reset-password")
+def reset_password_page(request: Request) -> Response:
+    if request.method == "GET":
+        login_id = request.query_string.get("login", "").strip()
+        key = request.query_string.get("key", "").strip()
+        valid = verify_reset_token(login_id, key) is not None
+        resp = Response.html("")
+        tok = issue_anon_csrf(request, resp)
+        resp.body = admin_render("reset_password.html", request, {
+            "valid": valid,
+            "reset_login": login_id,
+            "reset_key": key,
+            "error": None if valid else "This password reset link is invalid or has expired.",
+            "csrf_token": tok,
+        })
+        return resp
+    login_id = request.form.get("login", "").strip()
+    key = request.form.get("key", "").strip()
+    new_pw = request.form.get("new_password", "")
+    confirm = request.form.get("confirm_password", "")
+    if new_pw != confirm:
+        return Response.html(admin_render("reset_password.html", request, {
+            "valid": verify_reset_token(login_id, key) is not None,
+            "reset_login": login_id,
+            "reset_key": key,
+            "error": "Passwords do not match.",
+        }), status=400)
+    try:
+        reset_password(
+            login_id, key, new_pw,
+            allow_weak_password=request.form.get("allow_weak_password") == "1",
+        )
+    except AuthError as exc:
+        return Response.html(admin_render("reset_password.html", request, {
+            "valid": False,
+            "reset_login": login_id,
+            "reset_key": key,
+            "error": str(exc),
+        }), status=400)
+    return _redirect_with_flash("/login", "Your password has been reset. Please sign in.", "ok")
+
+@router.get("/account/verify-email")
+@require_login
+def verify_email_change_route(request: Request) -> Response:
+    tok = request.query_string.get("token", "").strip()
+    try:
+        confirm_email_change(request.user.id, tok)
+        return _redirect_with_flash("/py-admin/profile.py", "Your email address has been updated.", "ok")
+    except AuthError as exc:
+        return _redirect_with_flash("/py-admin/profile.py", str(exc), "err")
+
+@router.route("/py-cron.py", methods=["GET", "POST"])
+def py_cron_endpoint(request: Request) -> Response:
+    import hmac
+    import os
+    from blocks.cron import run_due_events
+    secret = (os.environ.get("CRON_SECRET") or "").strip()
+    if secret:
+        provided = request.query_string.get("token", "") or request.header("X-Cron-Token", "")
+        if not hmac.compare_digest(provided, secret):
+            return Response.json({"ok": False, "error": "Forbidden."}, status=403)
+    executed = run_due_events()
+    return Response.json({"ok": True, "executed": executed})
+
 from modules.auth.login_page import register_login_routes
 register_login_routes(router, admin_render)
 
@@ -879,7 +965,10 @@ from blocks.middleware import LoggingMiddleware
 
 class _MaintenanceMiddleware:
     """Return 503 to non-admin visitors when py_options.maintenance is true."""
-    _BYPASS_PREFIXES = ("/login", "/py-login", "/logout", "/api/health", "/py-admin/assets/")
+    _BYPASS_PREFIXES = (
+        "/login", "/py-login", "/logout", "/forgot-password", "/reset-password",
+        "/py-cron.py", "/api/health", "/py-admin/assets/",
+    )
 
     def __init__(self, inner) -> None:
         self._inner = inner
@@ -907,4 +996,6 @@ def wsgi_app(environ, start_response):
     return create_wsgi_app(logged)(environ, start_response)
 
 if __name__ == "__main__":
+    from blocks.cron import start_cron_thread
+    start_cron_thread()
     server.serve()

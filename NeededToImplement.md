@@ -43,7 +43,7 @@
 | 10 | Tools, Site Health, Import/Export & Privacy | 🟡 Stub | Tools page is static text; missing Site Health, WXR Import/Export, converters, GDPR Personal Data Export/Erase, maintenance mode. |
 | 11 | REST API (`/wp/v2/*` & Namespaces) | 🟡 Minimal | Only 5 endpoints (`/api/health`, `settings`, `posts`, `posts/<slug>`, `search`); missing ~30+ core endpoints, `PATCH` server verb, Application Passwords, `_embed`, `_fields`, batching, schemas. |
 | 12 | Permalinks, Feeds, Sitemaps & SEO | ❌ Missing | Fixed URL patterns only; no Rewrite API, canonical/old-slug redirects, RSS/Atom/RDF feeds, XML sitemaps, `robots.txt`, OpenGraph, `/random/`. |
-| 13 | Cron, Email & Outbound HTTP | ❌ Missing | No task scheduler (scheduled posts/cleanup), no SMTP/mail abstraction, no outbound HTTP API wrapper. |
+| 13 | Cron, Email & Outbound HTTP | ✅ Implemented | DB-backed `blocks/cron.py` (+ `/py-cron.py`, scheduled publish & 30-day trash purge), `blocks/mail.py` (`smtplib` TLS/SSL/log/memory), and `blocks/http_client.py` (SSRF-guarded `urllib`) implemented (Phase 1.5, smoke tested). |
 | 14 | Caching & Performance | ❌ Missing | No Transients API, persistent Object Cache, page cache, `ETag`/`304`, compression, asset versioning, or FTS search. |
 | 15 | Security Hardening & Recovery Mode | 🟡 Partial | Phase 0 fixes done (draft leaks, path traversal, 500 XSS, headers, anon `pycsrf`, URL validation, admin self-lockout); still missing action-scoped nonces, KSES, 2FA, rate limiting, Recovery Mode, persistent sessions, bcrypt `$wp$2y$`. |
 | 16 | i18n, l10n & Accessibility | ❌ Missing | English-only hardcoded strings; no translation catalogs, locale/timezone, RTL, or WCAG 2.1 AA audit. |
@@ -65,8 +65,8 @@
 | Admin Create / Delete / Bulk User CRUD | `user-new.php`, `users.php` bulk actions & content reassignment on delete | ✅ Implemented | P1 | `/py-admin/user-new.py`, `/py-admin/users/<id>/delete`, bulk activate/deactivate/role change implemented (smoke tested). |
 | Search, sort & paginate Users | `users.php` search, role tabs, column sorting, pagination | ✅ Implemented | P1 | Implemented in `modules/auth/service.py::list_users()` + `templates/admin/users.html` with post counts (smoke tested). |
 | Self-service Profile & Password change inside `/py-admin` | `profile.php` | ✅ Implemented | P1 | `/py-admin/profile.py` available to all logged-in roles inside `admin/layout.html` (smoke tested). |
-| Forgot Password / Password Reset flow | `wp-login.php?action=lostpassword` & `rp` | ❌ Missing | P1 | Requires Mail API (Domain 13). Time-limited single-use HMAC reset token stored hashed in `user_activation_key`. |
-| Email Change Verification & New-User Activation | Confirmation email before updating `user_email`, invite/set-password link | ❌ Missing | P1 | Update `admin_edit_user` and self-profile flows. |
+| Forgot Password / Password Reset flow | `wp-login.php?action=lostpassword` & `rp` | ✅ Implemented | `/forgot-password` & `/reset-password` with anti-enumeration, SHA-256 hashed expiring single-use token in `user_activation_key`, and session revocation (Phase 1.5, smoke tested). |
+| Email Change Verification & New-User Activation | Confirmation email before updating `user_email`, invite/set-password link | 🟡 Mostly Done | Self-service email change verification via `py_usermeta._pending_email_change` & `/account/verify-email` implemented (Phase 1.5, smoke tested); new-user invite link still pending. |
 | Membership Toggle & Default Role setting | `users_can_register`, `default_role` options | ✅ Implemented | P1 | Wired into General Settings (`POST /py-admin/options-general.py` + `/admin/settings`) and `/register` (smoke tested). |
 | Username (`user_login`) login support | Login via username or email | ✅ Implemented | P2 | `login()` and both `/login` & `/py-login` forms accept email or `user_login` (smoke tested). |
 | User Avatars / Gravatar + Custom Avatar | `get_avatar()`, Gravatar hash & rating settings | ❌ Missing | P2 | Add avatar helper in `cms/users/avatar.py` + Discussion avatar settings. |
@@ -306,9 +306,9 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Task Scheduler (WP-Cron equivalent) | `wp_schedule_event()`, `wp_schedule_single_event()`, `wp_next_scheduled()`, `wp_unschedule_event()`, `DISABLE_WP_CRON`, `/py-cron.py` endpoint + DB-backed schedule option `cron` | ❌ Missing | P1 | Implement `blocks/cron.py` using daemon background thread or external CLI/HTTP trigger (safe lock to prevent double runs). Required for scheduled posts, trash purge, transient GC, update checks. |
-| Email API (`send_mail`) | `wp_mail()` wrapping SMTP (`smtplib` + TLS/SSL + env vars `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`), attachments, HTML/text multipart, pluggable `mail.send` hook | ❌ Missing | P1 | Needed for password reset, new user welcome, email verification, comment moderation, GDPR requests, and Recovery Mode. |
-| Outbound HTTP API | `wp_remote_get()` / `wp_remote_post()` wrapper (`urllib.request` with timeouts, TLS verification, user-agent, SSRF private-IP guard, proxy support, redirect caps) | ❌ Missing | P2 | Needed for oEmbed, update checks, Google Fonts, webhooks, AI Connectors. |
+| Task Scheduler (WP-Cron equivalent) | `wp_schedule_event()`, `wp_schedule_single_event()`, `wp_next_scheduled()`, `wp_unschedule_event()`, `DISABLE_WP_CRON`, `/py-cron.py` endpoint + DB-backed schedule option `cron` | ✅ Implemented | `blocks/cron.py` with DB lease, thread lock, recurring `cron.publish_scheduled` & 30-day `cron.purge_trash`, optional daemon thread, and `CRON_SECRET`-guarded `/py-cron.py` (Phase 1.5, smoke tested). |
+| Email API (`send_mail`) | `wp_mail()` wrapping SMTP (`smtplib` + TLS/SSL + env vars `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`), attachments, HTML/text multipart, pluggable `mail.send` hook | ✅ Implemented | `blocks/mail.py` with `smtp`/`log`/`memory` backends, header-injection defense, multipart/attachments, `mail.pre_send` filter & `mail.sent` hook (Phase 1.5, smoke tested). |
+| Outbound HTTP API | `wp_remote_get()` / `wp_remote_post()` wrapper (`urllib.request` with timeouts, TLS verification, user-agent, SSRF private-IP guard, proxy support, redirect caps) | ✅ Implemented | `blocks/http_client.py` with private/loopback/link-local/mapped-IPv6 blocking, redirect re-validation, TLS, timeout & `max_bytes` cap (Phase 1.5, smoke tested). |
 
 ---
 

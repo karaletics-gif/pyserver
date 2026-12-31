@@ -753,6 +753,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     @require_capability("read")
     def profile_page(request: Request) -> Response:
         from modules.admin.customizer import clean_url
+        from modules.auth.service import cancel_email_change, get_pending_email_change, request_email_change
         user = request.user
         error = None
         if request.method == "POST":
@@ -760,10 +761,13 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 cur_tok = sessions.extract_token(request)
                 removed = sessions.delete_for_user(user.id, exclude_token=cur_tok)
                 return flash_redirect(url("profile"), f"Signed out of {removed} other session(s).", "ok")
+            if request.form.get("action") == "cancel_email_change":
+                cancel_email_change(user.id)
+                return flash_redirect(url("profile"), "Pending email change cancelled.", "ok")
             email = request.form.get("email", "").strip().lower()
             if not email or "@" not in email:
                 error = "Enter a valid email address."
-            else:
+            elif email != user.email:
                 dup = QuerySet(User).filter(email=email).first()
                 if dup and dup.id != user.id:
                     error = "That email address is already in use."
@@ -777,16 +781,29 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 user.nickname = request.form.get("nickname", "").strip() or user.name
                 user.display_name = request.form.get("display_name", "").strip() or user.nickname
                 user.name = user.display_name
-                user.email = email
                 user.user_url = safe_url or ""
                 user.bio = request.form.get("bio", "").strip()
                 user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
                 user.save()
+                if email != user.email:
+                    host = request.header("Host", f"{config.HOST}:{config.PORT}")
+                    proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
+                    try:
+                        request_email_change(user, email, base_url=f"{proto}://{host}")
+                        return flash_redirect(
+                            url("profile"),
+                            f"Profile saved. Check {email} to confirm your new email address.",
+                            "ok",
+                        )
+                    except AuthError as exc:
+                        return flash_redirect(url("profile"), str(exc), "err")
                 return flash_redirect(url("profile"), "Profile updated.", "ok")
         section = "users" if can(user, "list_users") else "profile"
+        pending = get_pending_email_change(user.id)
         return page(
             request, "profile.html", section, "profile",
             profile_user=user, error=error,
+            pending_email=pending["new_email"] if pending else "",
             session_count=sessions.count_for_user(user.id),
         )
 

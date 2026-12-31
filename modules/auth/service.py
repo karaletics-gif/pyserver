@@ -337,3 +337,199 @@ def list_users(
         post_counts[p.author_id] = post_counts.get(p.author_id, 0) + 1
 
     return sliced, total, counts, post_counts
+
+
+# ── Password reset & email change verification ────────────────────────────────
+
+def _find_user_by_identifier(identifier: str) -> User | None:
+    ident = (identifier or "").strip().lower()
+    if not ident:
+        return None
+    u = QuerySet(User).filter(email=ident).first()
+    if u:
+        return u
+    return QuerySet(User).filter(user_login=ident).first()
+
+
+def _hash_token(raw_token: str) -> str:
+    import hashlib
+    return hashlib.sha256((raw_token or "").encode("utf-8")).hexdigest()
+
+
+def request_password_reset(
+    identifier: str,
+    *,
+    base_url: str = "",
+    expires_seconds: int = 3600,
+) -> str | None:
+    """
+    Create a single-use expiring password reset token (stored hashed in
+    user_activation_key) and email the reset link. Returns raw token if sent,
+    or None if no active user matches (anti-enumeration).
+    """
+    import secrets
+    import time
+    from urllib.parse import quote
+    from blocks.mail import send_mail
+
+    user = _find_user_by_identifier(identifier)
+    if user is None or not user.active:
+        return None
+
+    raw_token = secrets.token_urlsafe(32)
+    expires_ts = int(time.time()) + max(60, int(expires_seconds))
+    user.user_activation_key = f"{expires_ts}:{_hash_token(raw_token)}"
+    user.save()
+
+    prefix = base_url.rstrip("/")
+    login_q = quote(user.user_login or user.email, safe="")
+    reset_url = f"{prefix}/reset-password?key={quote(raw_token, safe='')}&login={login_q}"
+    send_mail(
+        user.email,
+        "Password Reset Request",
+        (
+            f"Hello {user.display_name or user.name},\n\n"
+            f"A password reset was requested for your account.\n"
+            f"Reset your password here (valid for {max(1, expires_seconds // 60)} minutes):\n\n"
+            f"{reset_url}\n\n"
+            f"If you did not request this, you can safely ignore this email."
+        ),
+    )
+    return raw_token
+
+
+def verify_reset_token(identifier: str, raw_token: str) -> User | None:
+    """Verify a password reset token using constant-time digest comparison."""
+    import hmac
+    import time
+
+    if not raw_token:
+        return None
+    user = _find_user_by_identifier(identifier)
+    if user is None or not user.active:
+        return None
+    stored = user.user_activation_key or ""
+    if ":" not in stored:
+        return None
+    exp_str, _, expected_hash = stored.partition(":")
+    try:
+        expires_ts = int(exp_str)
+    except ValueError:
+        return None
+    if int(time.time()) > expires_ts:
+        return None
+    if not hmac.compare_digest(_hash_token(raw_token), expected_hash):
+        return None
+    return user
+
+
+def reset_password(
+    identifier: str,
+    raw_token: str,
+    new_password: str,
+    *,
+    allow_weak_password: bool = False,
+) -> User:
+    """Validate token & new password, persist new hash, clear token, revoke sessions."""
+    user = verify_reset_token(identifier, raw_token)
+    if user is None:
+        raise AuthError("This password reset link is invalid or has expired.")
+    try:
+        validate_password(new_password, allow_weak=allow_weak_password)
+    except ValueError as exc:
+        raise AuthError(str(exc)) from exc
+    user.password = hash_password(new_password)
+    user.user_activation_key = ""
+    user.save()
+    sessions.delete_for_user(user.id)
+    return user
+
+
+def get_pending_email_change(user_id: int) -> dict | None:
+    import json
+    import time
+    from database.meta import delete_meta, get_meta
+
+    raw = get_meta("user", user_id, "_pending_email_change")
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or int(time.time()) > int(data.get("expires", 0)):
+        delete_meta("user", user_id, "_pending_email_change")
+        return None
+    return data
+
+
+def cancel_email_change(user_id: int) -> None:
+    from database.meta import delete_meta
+    delete_meta("user", user_id, "_pending_email_change")
+
+
+def request_email_change(
+    user: User,
+    new_email: str,
+    *,
+    base_url: str = "",
+    expires_seconds: int = 86400,
+) -> str:
+    """Store a pending email change token in usermeta and email the confirmation link."""
+    import json
+    import secrets
+    import time
+    from urllib.parse import quote
+    from blocks.mail import send_mail
+    from database.meta import update_meta
+
+    cleaned = (new_email or "").strip().lower()
+    if not cleaned or "@" not in cleaned:
+        raise AuthError("Enter a valid email address.")
+    dup = QuerySet(User).filter(email=cleaned).first()
+    if dup and dup.id != user.id:
+        raise AuthError("That email address is already in use.")
+
+    raw_token = secrets.token_urlsafe(32)
+    payload = {
+        "new_email": cleaned,
+        "token_hash": _hash_token(raw_token),
+        "expires": int(time.time()) + max(60, int(expires_seconds)),
+    }
+    update_meta("user", user.id, "_pending_email_change", json.dumps(payload))
+
+    verify_url = f"{base_url.rstrip('/')}/account/verify-email?token={quote(raw_token, safe='')}"
+    send_mail(
+        cleaned,
+        "Confirm Your New Email Address",
+        (
+            f"Hello {user.display_name or user.name},\n\n"
+            f"Please confirm changing your account email to {cleaned} by visiting:\n\n"
+            f"{verify_url}\n\n"
+            f"If you did not request this change, ignore this message."
+        ),
+    )
+    return raw_token
+
+
+def confirm_email_change(user_id: int, raw_token: str) -> User:
+    """Verify pending email token and apply the new email atomically."""
+    import hmac
+    from database.meta import delete_meta
+
+    pending = get_pending_email_change(user_id)
+    if not pending or not raw_token:
+        raise AuthError("Email verification link is invalid or has expired.")
+    if not hmac.compare_digest(_hash_token(raw_token), pending.get("token_hash", "")):
+        raise AuthError("Email verification link is invalid or has expired.")
+    new_email = pending["new_email"]
+    dup = QuerySet(User).filter(email=new_email).first()
+    if dup and dup.id != user_id:
+        delete_meta("user", user_id, "_pending_email_change")
+        raise AuthError("That email address is now in use by another account.")
+    user = QuerySet(User).get(id=user_id)
+    user.email = new_email
+    user.save()
+    delete_meta("user", user_id, "_pending_email_change")
+    sessions.update_for_user(user_id, email=new_email)
+    return user
