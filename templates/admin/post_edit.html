@@ -65,6 +65,7 @@
     <?py end ?>
     <div class="form-field"><label for="meta_title">SEO Meta Title</label><input type="text" id="meta_title" name="meta_title" style="width:100%" value="<?= form.get('meta_title', (item.meta_title or '') if item else '') ?>"></div>
     <div class="form-field"><label for="meta_desc">SEO Meta Description</label><input type="text" id="meta_desc" name="meta_desc" style="width:100%" value="<?= form.get('meta_desc', (item.meta_desc or '') if item else '') ?>"></div>
+    <div class="form-field"><input type="hidden" name="comment_status_present" value="1"><label><input type="checkbox" name="comment_status" value="open"<?py if not item or (item.comment_status or "open") != "closed": ?> checked<?py end ?>> Allow comments</label></div>
   </div>
   <?py if item and item.status == "published": ?>
     <button class="button button-primary" name="action" value="save">Update</button>

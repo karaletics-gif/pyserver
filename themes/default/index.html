@@ -34,6 +34,12 @@
         .py-gallery img, .wp-caption img { max-width: 100%; height: auto; display: block }
         .wp-caption { margin: 16px 0 }
         .wp-caption figcaption { font-size: .88rem; color: #43575f; margin-top: 4px }
+        .comments-section { margin-top: 32px; padding-top: 18px; border-top: 1px solid #cbd5d2 }
+        .comment-item { padding: 12px 14px; margin: 10px 0; background: #fff; border: 1px solid #d5dfdc; border-radius: 4px }
+        .comment-meta { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: #43575f; margin-bottom: 6px }
+        .comment-form label { display: block; margin: 10px 0 3px; font-size: .92rem }
+        .comment-form input, .comment-form textarea { width: 100%; padding: 8px; border: 1px solid #aab8b4; font: inherit }
+        .comment-form button { margin-top: 10px; padding: 8px 16px; background: #176b58; color: #fff; border: 0; border-radius: 4px; cursor: pointer }
     </style>
     <?=! theme_head ?>
 </head>
@@ -69,12 +75,73 @@
               </p>
             <?py end ?>
         </article>
+        <section class="comments-section" id="comments">
+          <h2>Comments (<?= locals().get("comment_count", 0) ?>)</h2>
+          <?py if flash_ok: ?><p style="padding:8px 12px;background:#d5f2dc;color:#0a5c1f"><?= flash_ok ?></p><?py end ?>
+          <?py if flash_err: ?><p style="padding:8px 12px;background:#fee2e2;color:#991b1b"><?= flash_err ?></p><?py end ?>
+          <?py for node in (locals().get("comments_tree") or []): ?>
+            <?py _c = node["comment"]; ?>
+            <div class="comment-item" id="comment-<?= _c.id ?>" style="margin-left:<?= node['depth'] * 24 ?>px">
+              <div class="comment-meta">
+                <img src="<?= node['avatar_url'] ?>" alt="<?= _c.comment_author ?>" width="28" height="28" style="border-radius:50%" loading="lazy">
+                <strong><?= _c.comment_author ?></strong>
+                <span><?= (_c.comment_date or "")[:16] ?></span>
+                <?py if locals().get("comments_open"): ?><button type="button" onclick="var p=document.getElementById('comment_parent');if(p){p.value='<?= _c.id ?>';document.getElementById('comment-text').focus();}" style="background:none;border:0;color:#176b58;cursor:pointer;padding:0;margin-left:auto">Reply</button><?py end ?>
+              </div>
+              <div><?=! _c.comment_content ?></div>
+            </div>
+          <?py end ?>
+          <?py if locals().get("comments_open"): ?>
+          <form class="comment-form" method="POST" action="/comments">
+            <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+            <input type="hidden" name="post_id" value="<?= post.id ?>">
+            <input type="hidden" name="comment_parent" id="comment_parent" value="0">
+            <div style="display:none"><label>Leave empty</label><input type="text" name="website_hp" tabindex="-1" autocomplete="off"></div>
+            <?py if not current_user: ?>
+              <label for="c-author">Name</label><input id="c-author" name="author" required>
+              <label for="c-email">Email</label><input id="c-email" name="email" type="email" required>
+              <label for="c-url">Website (optional)</label><input id="c-url" name="url" type="url">
+            <?py end ?>
+            <label for="comment-text">Comment</label><textarea id="comment-text" name="comment" rows="4" required></textarea>
+            <button type="submit">Post Comment</button>
+          </form>
+          <?py elif post.comment_status == "closed": ?><p>Comments are closed.</p><?py end ?>
+        </section>
     <?py elif page: ?>
         <article>
             <h1><?= page.title ?></h1>
             <?py if locals().get("featured_image_url"): ?><img src="<?= featured_image_url ?>" alt="<?= page.title ?>" style="max-width:100%;height:auto;margin:12px 0"><?py end ?>
             <div class="entry-content"><?py _rb = locals().get("rendered_body"); ?><?=! _rb if _rb is not None else page.rendered_body ?></div>
         </article>
+        <?py if locals().get("comments_tree") or locals().get("comments_open"): ?>
+        <section class="comments-section" id="comments">
+          <h2>Comments (<?= locals().get("comment_count", 0) ?>)</h2>
+          <?py if flash_ok: ?><p style="padding:8px 12px;background:#d5f2dc;color:#0a5c1f"><?= flash_ok ?></p><?py end ?>
+          <?py if flash_err: ?><p style="padding:8px 12px;background:#fee2e2;color:#991b1b"><?= flash_err ?></p><?py end ?>
+          <?py for node in (locals().get("comments_tree") or []): ?>
+            <?py _c = node["comment"]; ?>
+            <div class="comment-item" id="comment-<?= _c.id ?>" style="margin-left:<?= node['depth'] * 24 ?>px">
+              <div class="comment-meta"><img src="<?= node['avatar_url'] ?>" alt="<?= _c.comment_author ?>" width="28" height="28" style="border-radius:50%" loading="lazy"><strong><?= _c.comment_author ?></strong><span><?= (_c.comment_date or "")[:16] ?></span></div>
+              <div><?=! _c.comment_content ?></div>
+            </div>
+          <?py end ?>
+          <?py if locals().get("comments_open"): ?>
+          <form class="comment-form" method="POST" action="/comments">
+            <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+            <input type="hidden" name="post_id" value="<?= page.id ?>">
+            <input type="hidden" name="comment_parent" id="comment_parent" value="0">
+            <div style="display:none"><input type="text" name="website_hp" tabindex="-1" autocomplete="off"></div>
+            <?py if not current_user: ?>
+              <label for="c-author">Name</label><input id="c-author" name="author" required>
+              <label for="c-email">Email</label><input id="c-email" name="email" type="email" required>
+              <label for="c-url">Website (optional)</label><input id="c-url" name="url" type="url">
+            <?py end ?>
+            <label for="comment-text">Comment</label><textarea id="comment-text" name="comment" rows="4" required></textarea>
+            <button type="submit">Post Comment</button>
+          </form>
+          <?py end ?>
+        </section>
+        <?py end ?>
     <?py elif locals().get("archive_title"): ?>
         <h1><?= archive_title ?></h1>
         <?py if locals().get("archive_description"): ?><p><?= archive_description ?></p><?py end ?>

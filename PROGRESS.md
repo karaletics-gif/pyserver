@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 19/19 Suites Passing)
+## Test Suite Status (All Green — 20/20 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -26,6 +26,16 @@
 | **Phase 1.4 Content Pipeline Smoke** | **`python tests/smoke_phase1_content_pipeline.py`** | **PASS (`0`)** |
 | **Phase 1.5 Mail, HTTP, Cron & Auth Smoke** | **`python tests/smoke_phase1_infra_auth.py`** | **PASS (`0`)** |
 | **Phase 1.6 User Polish Smoke** | **`python tests/smoke_phase1_user_polish.py`** | **PASS (`0`)** |
+| **Phase 2.1 Comments & Moderation Smoke** | **`python tests/smoke_phase2_comments.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 2.1 — Comments, Threading, Moderation Queue & Anti-Spam)
+
+- [x] Comments service (`cms/comments/service.py`, `cms/comments/__init__.py`): `comments_open()` (status + `close_comments_for_old_posts`), `evaluate_comment_status()` (moderator bypass, `disallowed_keys`→spam, `comment_max_links` hold, `moderation_keys` hold, `comment_moderation`, `comment_previously_approved` bypass, `pre_comment_approved` filter), KSES `comment` profile sanitization, honeypot rejection, sliding per-IP rate limiter (`429`), `comment_count` sync, email alerts via `blocks/mail.py`, threaded `get_comment_tree()` w/ max depth cap & Gravatar URLs, `restore_comment()`, `empty_comment_bucket()`, and Comment Meta wrappers (`database/meta.py`) — smoke tested
+- [x] Public submission & display (`app.py`, `themes/{default,minimal}/index.html`): `POST /comments`, `pycsrf` cookie issued on public single/page GETs, threaded comment display with Reply button & submission form, and `Allow comments` (`comment_status`) checkbox wired into all 3 editors (`themes/{default,minimal}/editor.html`, `templates/admin/post_edit.html`, `modules/admin/routes.py`) — smoke tested
+- [x] Admin moderation queue (`/py-admin/edit-comments.py`, `templates/admin/comments.html`): pending badge count in admin bar, status tabs (`All`/`Pending`/`Approved`/`Spam`/`Trash`), search, pagination, row actions (`approve`, `unapprove`, `reply`, `edit`, `spam`, `trash`, `restore`, `delete`), bulk actions, `empty_spam`/`empty_trash`, and keyboard shortcuts (`j`/`k`/`a`/`s`/`d`) honoring `comment_shortcuts` — smoke tested
+- [x] Comments REST API (`modules/api/routes.py`): `GET/POST /api/comments` (public approved-only vs moderator `?status=`, `429` throttle) and `GET/PUT/PATCH/DELETE /api/comments/<id>` (soft trash or `?force=true` permanent delete) — smoke tested
 
 ---
 
@@ -162,7 +172,7 @@
 4. [x] **Remaining Auth/User Polish** — completed in Phase 1.6 (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS, `rich_editing` enforcement, unified `/login` hooks; frontend admin bar & comment shortcuts activate with Comments in Phase 2.1)
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
-6. [ ] **Comments System** (public submission, threaded replies, moderation queue Approve/Pending/Spam/Trash/Reply/Edit, spam/moderation rules, rate limit, email notifications)
+6. [x] **Comments System** — completed in Phase 2.1 (trackbacks/pingbacks remain optional P4)
 7. [ ] **Media Pipeline** (`YYYY/MM` folders, Pillow resize/`srcset`/WebP, image crop/rotate editor, alt/caption/description editor, magic-byte validation, reusable modal picker, bulk actions)
 8. [ ] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** (custom permalink structures, canonical & `_wp_old_slug` redirects, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `robots.txt`, author/date archives, OpenGraph)
 9. [ ] **All 7 Settings Screens + Settings API + Enqueue API** (General, Writing, Reading, Discussion, Media, Permalinks, Privacy; `options` autoload request cache; `wp_enqueue_script`/`style` registry)

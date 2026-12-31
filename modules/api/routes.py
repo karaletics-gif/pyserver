@@ -687,3 +687,113 @@ def register_api_routes(router: Router, loader=None) -> None:
         if not revoke_application_password(request.user.id, ap_uuid):
             return _json_err("Application password not found.", "NOT_FOUND", 404)
         return Response.json({"deleted": True, "uuid": ap_uuid})
+
+    # ── Comments API ──────────────────────────────────────────────────────────
+
+    def _comment_to_dict(c) -> dict:
+        from cms.users.avatar import get_avatar_url
+        return {
+            "id": c.id,
+            "post_id": c.comment_post_id,
+            "parent": c.comment_parent or 0,
+            "author": c.comment_author,
+            "author_url": c.comment_author_url,
+            "avatar_url": get_avatar_url(c.comment_author_email or c.comment_author, size=48),
+            "content": c.comment_content,
+            "status": c.comment_approved,
+            "date": c.comment_date,
+            "user_id": c.user_id or 0,
+        }
+
+    @router.route("/api/comments", methods=["GET", "POST"])
+    def api_comments_collection(request: Request) -> Response:
+        from cms.comments.service import CommentError, RateLimitError, create_comment, list_comments
+        if request.method == "POST":
+            raw = request.json
+            if not isinstance(raw, dict):
+                return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            try:
+                pid = int(raw.get("post_id", 0))
+            except (TypeError, ValueError):
+                return _json_err("Invalid post_id.", "VALIDATION_ERROR", 400)
+            ip = request.header("X-Forwarded-For", "").split(",")[0].strip() or "api"
+            try:
+                c = create_comment(
+                    pid,
+                    str(raw.get("content", "")),
+                    author=str(raw.get("author", "")),
+                    email=str(raw.get("email", "")),
+                    url=str(raw.get("url", "")),
+                    parent_id=int(raw.get("parent", 0) or 0),
+                    user=request.user,
+                    ip=ip,
+                    user_agent=request.header("User-Agent", ""),
+                    honeypot=str(raw.get("website_hp", "")),
+                )
+            except RateLimitError as exc:
+                return _json_err(str(exc), "RATE_LIMITED", 429)
+            except (CommentError, ValueError) as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR", 400)
+            return Response.json({"data": _comment_to_dict(c)}, status=201)
+
+        status = "1"
+        if request.is_authenticated and can(request.user, "moderate_comments"):
+            sp = request.query_string.get("status", "all")
+            status = "" if sp == "all" else sp
+        post_id = None
+        if request.query_string.get("post_id"):
+            try:
+                post_id = int(request.query_string["post_id"])
+            except ValueError:
+                return _json_err("Invalid post_id.", "INVALID_PARAM")
+        try:
+            page_no = max(1, int(request.query_string.get("page", "1")))
+            per_page = min(100, max(1, int(request.query_string.get("per_page", "20"))))
+        except ValueError:
+            return _json_err("Invalid pagination.", "INVALID_PARAM")
+        rows, total, _counts = list_comments(status=status, post_id=post_id, page=page_no, per_page=per_page)
+        return Response.json({
+            "data": [_comment_to_dict(c) for c in rows],
+            "total": total,
+            "page": page_no,
+            "per_page": per_page,
+        })
+
+    @router.route("/api/comments/<cid>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_comment_resource(request: Request, cid: str) -> Response:
+        from cms.comments.service import (
+            CommentError, CommentNotFoundError, delete_comment, get_comment,
+            restore_comment, set_comment_status, update_comment,
+        )
+        try:
+            c = get_comment(int(cid))
+        except (ValueError, CommentNotFoundError):
+            return _json_err("Comment not found.", "NOT_FOUND", 404)
+        is_mod = request.is_authenticated and can(request.user, "moderate_comments")
+        is_owner = request.is_authenticated and c.user_id and c.user_id == request.user.id
+        if request.method == "GET":
+            if c.comment_approved != "1" and not is_mod and not is_owner:
+                return _json_err("Comment not found.", "NOT_FOUND", 404)
+            return Response.json({"data": _comment_to_dict(c)})
+        if err := _require_auth(request):
+            return err
+        if not is_mod and not is_owner:
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        if request.method == "DELETE":
+            force = request.query_string.get("force", "").lower() in ("1", "true")
+            delete_comment(c.id, force=force)
+            return Response.json({"deleted": True, "id": c.id, "forced": force})
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        try:
+            if isinstance(raw.get("content"), str):
+                c = update_comment(c.id, content=raw["content"])
+            if is_mod and isinstance(raw.get("status"), str):
+                if raw["status"] == "restore":
+                    c = restore_comment(c.id)
+                else:
+                    c = set_comment_status(c.id, raw["status"])
+            return Response.json({"data": _comment_to_dict(c)})
+        except CommentError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)

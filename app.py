@@ -331,6 +331,7 @@ def new_post(request: Request) -> Response:
             meta_desc     = request.form.get("meta_desc","").strip(),
             post_password = request.form.get("post_password", ""),
             scheduled_at  = request.form.get("scheduled_at", "").strip() or None,
+            comment_status = ("closed" if ("lifecycle_present" in request.form and request.form.get("comment_status") != "open") else "open"),
         )
         raw_fi = request.form.get("featured_image_id", "").strip()
         if raw_fi.isdigit():
@@ -389,6 +390,9 @@ def edit_post(request: Request, slug: str) -> Response:
             meta_desc     = request.form.get("meta_desc","").strip(),
             post_password = request.form.get("post_password") if "post_password" in request.form else None,
             scheduled_at  = request.form.get("scheduled_at", "").strip() or None,
+            comment_status = (
+                "open" if request.form.get("comment_status") == "open" else "closed"
+            ) if "lifecycle_present" in request.form else None,
             status        = new_status,
             change_note   = f"Edited ({action})",
         )
@@ -516,6 +520,45 @@ def unlock_page_route(request: Request, slug: str) -> Response:
         return resp
     return Response.html(_pw_gate_html(request, page, f"/pages/{page.slug}/unlock", "Incorrect password."), status=403)
 
+@router.post("/comments")
+def submit_comment_route(request: Request) -> Response:
+    from cms.comments.service import CommentError, RateLimitError, create_comment
+    raw_pid = request.form.get("post_id", "").strip()
+    try:
+        pid = int(raw_pid)
+    except ValueError:
+        return Response.html("<h1>400 – Invalid post ID</h1>", status=400)
+    post = QuerySet(Post).filter(id=pid).first()
+    if post is None:
+        return Response.not_found("Post not found.")
+    back = f"/pages/{post.slug}#comments" if post.content_type == "page" else f"/posts/{post.slug}#comments"
+    ip = (request.header("X-Forwarded-For", "").split(",")[0].strip()
+          or request.header("X-Real-IP", "")
+          or "local")
+    try:
+        comment = create_comment(
+            post.id,
+            request.form.get("comment", ""),
+            author=request.form.get("author", ""),
+            email=request.form.get("email", ""),
+            url=request.form.get("url", ""),
+            parent_id=int(request.form.get("comment_parent", "0") or 0),
+            user=request.user,
+            ip=ip,
+            user_agent=request.header("User-Agent", ""),
+            honeypot=request.form.get("website_hp", ""),
+        )
+    except RateLimitError as exc:
+        return Response.html(f"<h1>429 – Too Many Requests</h1><p>{exc}</p>", status=429)
+    except (CommentError, ValueError) as exc:
+        return _redirect_with_flash(back, str(exc), "err")
+    msg = (
+        "Your comment is awaiting moderation."
+        if comment.comment_approved == "0"
+        else ("Your comment was flagged for review." if comment.comment_approved == "spam" else "Comment posted.")
+    )
+    return _redirect_with_flash(back, msg, "ok")
+
 # ── Post / page view (must come after specific routes) ───────────────────────
 
 @router.get("/posts/<slug>")
@@ -532,15 +575,24 @@ def single_post(request: Request, slug: str) -> Response:
             post.increment_views()
         if not _is_post_unlocked(request, post):
             return Response.html(_pw_gate_html(request, post, f"/posts/{post.slug}/unlock"), status=401)
+        from cms.comments.service import comments_open, get_comment_tree
         from cms.taxonomy.service import get_object_terms
+        resp = Response.html("")
+        extra_csrf = csrf_token_for(request) if request.user else issue_anon_csrf(request, resp)
         html = theme_render("single", request, {
             "post": post,
+            "csrf_token": extra_csrf,
             "rendered_body": render_content(post.body, post=post),
             "featured_image_url": get_featured_image_url(post.id),
             "post_categories": get_object_terms(post.id, "category"),
             "post_tags": get_object_terms(post.id, "post_tag"),
+            "comments_tree": get_comment_tree(post.id, status="1"),
+            "comments_open": comments_open(post),
+            "comment_count": post.comment_count or 0,
         })
-        return Response.html(html)
+        resp.body = html
+        clear_flash(resp)
+        return resp
     except NotFoundError:
         html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)
@@ -616,14 +668,23 @@ def cms_page(request: Request, slug_path: str) -> Response:
             return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
         if not _is_post_unlocked(request, page):
             return Response.html(_pw_gate_html(request, page, f"/pages/{page.slug}/unlock"), status=401)
+        from cms.comments.service import comments_open, get_comment_tree
         custom_tpl = get_page_template(page.id)
         tpl = custom_tpl if (custom_tpl and loader.active.has_template(custom_tpl)) else "page"
+        resp = Response.html("")
+        extra_csrf = csrf_token_for(request) if request.user else issue_anon_csrf(request, resp)
         html = theme_render(tpl, request, {
             "page": page,
+            "csrf_token": extra_csrf,
             "rendered_body": render_content(page.body, post=page),
             "featured_image_url": get_featured_image_url(page.id),
+            "comments_tree": get_comment_tree(page.id, status="1"),
+            "comments_open": comments_open(page),
+            "comment_count": page.comment_count or 0,
         })
-        return Response.html(html)
+        resp.body = html
+        clear_flash(resp)
+        return resp
     except NotFoundError:
         html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)

@@ -74,6 +74,7 @@
 <select id="featured_image_id" name="featured_image_id"><option value="">None</option><?py for m in media_items: ?><option value="<?= m.id ?>"<?py if locals().get("featured_id") == m.id: ?> selected<?py end ?>><?= m.title ?></option><?py end ?></select>
 <?py end ?>
 <?py if can_publish: ?><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="sticky" value="1" style="width:auto"<?py if locals().get("is_sticky"): ?> checked<?py end ?>> Stick to top of blog</label><?py end ?>
+<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="comment_status" value="open" style="width:auto"<?py if not editing or (post.comment_status or "open") != "closed": ?> checked<?py end ?>> Allow comments</label>
 <?py if editing and post.is_published: ?>
 <button name="action" value="save">Update</button>
 <?py if can_publish: ?><button name="action" value="unpublish">Unpublish</button><?py end ?>

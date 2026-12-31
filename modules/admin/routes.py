@@ -72,7 +72,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     def page(request: Request, template: str, section: str, sub: str = "all", **extra) -> Response:
         from blocks.flash import clear_flash
 
-        comment_count = QuerySet(Comment).count()
+        comment_count = QuerySet(Comment).filter(comment_approved="0").count()
         user_scheme = getattr(request.user, "admin_color_scheme", "fresh") or "fresh"
         ctx = {
             "menu": build_menu(request, section, sub),
@@ -426,6 +426,9 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 PostRevision.snapshot(created, changed_by=request.user.id, note=f"{config_type['singular']} created")
             raw_fi = form.get("featured_image_id", "").strip()
             set_featured_image(created.id, int(raw_fi) if raw_fi.isdigit() else None)
+            if "comment_status_present" in form:
+                created.comment_status = "open" if form.get("comment_status") == "open" else "closed"
+                created.save()
             return flash_redirect(
                 url("post", post=created.id), f"{config_type['singular']} saved.", "ok")
         except (ValidationError, ValueError) as exc:
@@ -511,6 +514,10 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 PostRevision.snapshot(item, changed_by=request.user.id, note=f"{types[post_type]['singular']} updated")
             raw_fi = form.get("featured_image_id", "").strip()
             set_featured_image(item.id, int(raw_fi) if raw_fi.isdigit() else None)
+            if "comment_status_present" in form:
+                fresh = QuerySet(Post).get(id=item.id)
+                fresh.comment_status = "open" if form.get("comment_status") == "open" else "closed"
+                fresh.save()
             return flash_redirect(url("post", post=item.id), f"{types[post_type]['singular']} updated.", "ok")
         except (ValidationError, ValueError) as exc:
             return _editor(request, post_type, item, form, str(exc), "all")
@@ -595,12 +602,112 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
 
     # ── Comments ─────────────────────────────────────────────────────────────
 
-    @router.get(url("edit-comments"))
+    @router.any(url("edit-comments"))
     @require_capability("moderate_comments")
     def comments_list(request: Request) -> Response:
+        from cms.comments.service import (
+            CommentError, create_comment, delete_comment, empty_comment_bucket,
+            list_comments, restore_comment, set_comment_status, update_comment,
+        )
+        back = url("edit-comments")
+        if request.method == "POST":
+            action = request.form.get("action", "")
+            if action in ("empty_spam", "empty_trash"):
+                bucket = "spam" if action == "empty_spam" else "trash"
+                n = empty_comment_bucket(bucket)
+                return flash_redirect(url("edit-comments", comment_status=bucket), f"Deleted {n} {bucket} comment(s).", "ok")
+            if action == "bulk":
+                bulk = request.form.get("bulk_action", "")
+                ids = [int(x.strip()) for x in request.form.get("comment_ids", "").split(",") if x.strip().isdigit()]
+                done = 0
+                for cid in ids:
+                    try:
+                        if bulk in ("1", "0", "spam", "trash"):
+                            set_comment_status(cid, bulk); done += 1
+                        elif bulk == "restore":
+                            restore_comment(cid); done += 1
+                        elif bulk == "delete":
+                            delete_comment(cid, force=True); done += 1
+                    except CommentError:
+                        continue
+                return flash_redirect(back, f"Updated {done} comment(s).", "ok" if done else "err")
+            if action == "reply":
+                try:
+                    pid = int(request.form.get("post_id", "0"))
+                    parent_id = int(request.form.get("parent_id", "0"))
+                    create_comment(
+                        pid, request.form.get("reply_content", ""),
+                        parent_id=parent_id, user=request.user,
+                        status_override="1", skip_rate_limit=True,
+                    )
+                    return flash_redirect(back, "Reply posted.", "ok")
+                except (ValueError, CommentError) as exc:
+                    return flash_redirect(back, str(exc), "err")
+            if action == "edit":
+                try:
+                    cid = int(request.form.get("id", "0"))
+                    update_comment(
+                        cid,
+                        content=request.form.get("content", ""),
+                        author=request.form.get("author"),
+                        email=request.form.get("email"),
+                    )
+                    return flash_redirect(back, "Comment updated.", "ok")
+                except (ValueError, CommentError) as exc:
+                    return flash_redirect(back, str(exc), "err")
+            if action in ("approve", "unapprove", "spam", "trash", "restore", "delete"):
+                try:
+                    cid = int(request.form.get("id", "0"))
+                    if action == "approve":
+                        set_comment_status(cid, "1")
+                    elif action == "unapprove":
+                        set_comment_status(cid, "0")
+                    elif action == "spam":
+                        set_comment_status(cid, "spam")
+                    elif action == "trash":
+                        set_comment_status(cid, "trash")
+                    elif action == "restore":
+                        restore_comment(cid)
+                    elif action == "delete":
+                        delete_comment(cid, force=True)
+                    return flash_redirect(back, "Comment updated.", "ok")
+                except (ValueError, CommentError) as exc:
+                    return flash_redirect(back, str(exc), "err")
+            return Response.redirect(back)
+
+        status = request.query_string.get("comment_status", "").strip()
+        if status not in ("0", "1", "spam", "trash", "mine"):
+            status = ""
+        search = request.query_string.get("s", "").strip()
+        try:
+            paged = max(1, int(request.query_string.get("paged", "1")))
+        except ValueError:
+            paged = 1
+        rows, total, counts = list_comments(
+            status=("" if status == "mine" else status),
+            search=search,
+            user_id=(request.user.id if status == "mine" else None),
+            page=paged,
+            per_page=PER_PAGE,
+        )
         titles = {p.id: p.title for p in QuerySet(Post).all()}
-        comments = QuerySet(Comment).order_by("-created_at").limit(100).all()
-        return page(request, "comments.html", "comments", comments=comments, titles=titles)
+        pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+        tabs = [
+            {"label": "All", "count": counts[""], "url": url("edit-comments"), "current": status == ""},
+            {"label": "Pending", "count": counts["0"], "url": url("edit-comments", comment_status="0"), "current": status == "0"},
+            {"label": "Approved", "count": counts["1"], "url": url("edit-comments", comment_status="1"), "current": status == "1"},
+            {"label": "Spam", "count": counts["spam"], "url": url("edit-comments", comment_status="spam"), "current": status == "spam"},
+            {"label": "Trash", "count": counts["trash"], "url": url("edit-comments", comment_status="trash"), "current": status == "trash"},
+        ]
+        return page(
+            request, "comments.html", "comments",
+            comments=rows, titles=titles, tabs=tabs, status=status, search=search,
+            total=total, paged=paged, pages=pages,
+            counts=counts,
+            prev_url=url("edit-comments", comment_status=status, s=search, paged=paged - 1) if paged > 1 else "",
+            next_url=url("edit-comments", comment_status=status, s=search, paged=paged + 1) if paged < pages else "",
+            shortcuts_enabled=bool(getattr(request.user, "comment_shortcuts", 0)),
+        )
 
     # ── Taxonomies ───────────────────────────────────────────────────────────
 

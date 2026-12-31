@@ -2,20 +2,113 @@
 <?py block "title": ?>Comments<?py endblock ?>
 <?py block "content": ?>
 <h1 class="heading">Comments</h1>
-<table class="wp-list-table">
-  <thead><tr><th>Author</th><th>Comment</th><th>In response to</th><th>Status</th><th>Submitted on</th></tr></thead>
+
+<ul class="subsubsub">
+  <?py for t in tabs: ?>
+  <li><a href="<?= t['url'] ?>"<?py if t['current']: ?> class="current"<?py end ?>><?= t['label'] ?> <span class="muted">(<?= t['count'] ?>)</span></a></li>
+  <?py end ?>
+</ul>
+
+<div class="tablenav">
+  <form method="POST" action="/py-admin/edit-comments.py" id="bulk-comments-form" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="action" value="bulk">
+    <input type="hidden" name="comment_ids" id="comment-ids" value="">
+    <select name="bulk_action" aria-label="Bulk action">
+      <option value="">Bulk actions</option>
+      <option value="1">Approve</option>
+      <option value="0">Unapprove</option>
+      <option value="spam">Mark as Spam</option>
+      <option value="trash">Move to Trash</option>
+      <option value="restore">Restore</option>
+      <option value="delete">Delete Permanently</option>
+    </select>
+    <button class="button" type="submit">Apply</button>
+  </form>
+  <?py if status == "spam" and counts.get("spam", 0): ?>
+  <form method="POST" action="/py-admin/edit-comments.py" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="empty_spam"><button class="button" type="submit">Empty Spam</button></form>
+  <?py elif status == "trash" and counts.get("trash", 0): ?>
+  <form method="POST" action="/py-admin/edit-comments.py" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="empty_trash"><button class="button" type="submit">Empty Trash</button></form>
+  <?py end ?>
+  <form method="GET" action="/py-admin/edit-comments.py" class="search-box">
+    <?py if status: ?><input type="hidden" name="comment_status" value="<?= status ?>"><?py end ?>
+    <input type="search" name="s" value="<?= search ?>" placeholder="Search comments">
+    <button class="button" type="submit">Search</button>
+  </form>
+</div>
+
+<table class="wp-list-table" id="comments-table">
+  <thead><tr><th style="width:28px"><input type="checkbox" id="cb-all" aria-label="Select all"></th><th>Author</th><th>Comment</th><th>In response to</th><th>Status</th><th>Submitted on</th></tr></thead>
   <tbody>
   <?py if comments: ?>
     <?py for c in comments: ?>
-    <tr>
-      <td><strong><?= c.comment_author ?></strong><br><span class="muted"><?= c.comment_author_email ?></span></td>
-      <td><?= c.comment_content ?></td>
+    <tr class="comment-row" data-cid="<?= c.id ?>">
+      <td><input type="checkbox" class="cb-item" value="<?= c.id ?>"></td>
+      <td><strong><?= c.comment_author ?></strong><br><span class="muted"><?= c.comment_author_email ?></span><?py if c.comment_author_ip: ?><br><span class="muted" style="font-size:11px"><?= c.comment_author_ip ?></span><?py end ?></td>
+      <td>
+        <div><?=! c.comment_content ?></div>
+        <div class="row-actions">
+          <?py if c.comment_approved != "1": ?>
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="approve"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete" style="color:#0a5c1f" data-key="a">Approve</button></form> |
+          <?py else: ?>
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="unapprove"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete" style="color:#b45309">Unapprove</button></form> |
+          <?py end ?>
+          <button type="button" class="button-link-delete" style="color:#2271b1" onclick="document.getElementById('reply-<?= c.id ?>').hidden=!document.getElementById('reply-<?= c.id ?>').hidden">Reply</button> |
+          <button type="button" class="button-link-delete" style="color:#2271b1" onclick="document.getElementById('edit-<?= c.id ?>').hidden=!document.getElementById('edit-<?= c.id ?>').hidden">Edit</button> |
+          <?py if c.comment_approved != "spam": ?>
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="spam"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete" data-key="s">Spam</button></form> |
+          <?py end ?>
+          <?py if c.comment_approved == "trash": ?>
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="restore"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete" style="color:#0a5c1f">Restore</button></form> |
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete">Delete Permanently</button></form>
+          <?py else: ?>
+          <form class="inline" method="POST" action="/py-admin/edit-comments.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="trash"><input type="hidden" name="id" value="<?= c.id ?>"><button class="button-link-delete" data-key="d">Trash</button></form>
+          <?py end ?>
+        </div>
+        <form id="reply-<?= c.id ?>" hidden method="POST" action="/py-admin/edit-comments.py" style="margin-top:8px">
+          <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="reply">
+          <input type="hidden" name="post_id" value="<?= c.comment_post_id ?>"><input type="hidden" name="parent_id" value="<?= c.id ?>">
+          <textarea name="reply_content" rows="2" placeholder="Write a reply..." required></textarea>
+          <button class="button button-primary" type="submit" style="margin-top:4px">Post Reply</button>
+        </form>
+        <form id="edit-<?= c.id ?>" hidden method="POST" action="/py-admin/edit-comments.py" style="margin-top:8px">
+          <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="edit">
+          <input type="hidden" name="id" value="<?= c.id ?>">
+          <textarea name="content" rows="2" required><?= c.comment_content ?></textarea>
+          <button class="button button-primary" type="submit" style="margin-top:4px">Save Comment</button>
+        </form>
+      </td>
       <td><?= titles.get(c.comment_post_id, "-") ?></td>
-      <td><span class="status-pill status-<?= c.comment_approved ?>"><?py if c.comment_approved == "1": ?>Approved<?py else: ?>Pending<?py end ?></span></td>
-      <td><?= c.comment_date[:16] ?></td>
+      <td><span class="status-pill status-<?= c.comment_approved ?>"><?py if c.comment_approved == "1": ?>Approved<?py elif c.comment_approved == "spam": ?>Spam<?py elif c.comment_approved == "trash": ?>Trash<?py else: ?>Pending<?py end ?></span></td>
+      <td><?= (c.comment_date or "")[:16] ?></td>
     </tr>
     <?py end ?>
-  <?py else: ?><tr><td colspan="5">No comments found.</td></tr><?py end ?>
+  <?py else: ?><tr><td colspan="6">No comments found.</td></tr><?py end ?>
   </tbody>
 </table>
+
+<?py if pages > 1: ?>
+<div class="tablenav">
+  <?py if prev_url: ?><a class="button" href="<?= prev_url ?>">Previous</a><?py end ?>
+  <span class="muted">Page <?= paged ?> of <?= pages ?> (<?= total ?> total)</span>
+  <?py if next_url: ?><a class="button" href="<?= next_url ?>">Next</a><?py end ?>
+</div>
+<?py end ?>
+
+<script>
+(function(){
+  var all=document.getElementById("cb-all"),form=document.getElementById("bulk-comments-form"),hid=document.getElementById("comment-ids");
+  if(all)all.addEventListener("change",function(){document.querySelectorAll(".cb-item").forEach(function(cb){cb.checked=all.checked;});});
+  if(form)form.addEventListener("submit",function(){var ids=[];document.querySelectorAll(".cb-item:checked").forEach(function(cb){ids.push(cb.value);});hid.value=ids.join(",");});
+  <?py if locals().get("shortcuts_enabled"): ?>
+  var rows=Array.prototype.slice.call(document.querySelectorAll(".comment-row")),idx=-1;
+  document.addEventListener("keydown",function(e){
+    if(["INPUT","TEXTAREA","SELECT"].indexOf((e.target.tagName||"").toUpperCase())!==-1||!rows.length)return;
+    if(e.key==="j"){idx=Math.min(rows.length-1,idx+1);rows.forEach(function(r,i){r.style.outline=i===idx?"2px solid #2271b1":"";});}
+    else if(e.key==="k"){idx=Math.max(0,idx-1);rows.forEach(function(r,i){r.style.outline=i===idx?"2px solid #2271b1":"";});}
+    else if(idx>=0&&(e.key==="a"||e.key==="s"||e.key==="d")){var b=rows[idx].querySelector('button[data-key="'+e.key+'"]');if(b)b.click();}
+  });
+  <?py end ?>
+})();
+</script>
 <?py endblock ?>
