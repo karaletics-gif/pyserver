@@ -107,6 +107,8 @@ def _builtin_items() -> list[dict]:
             submenu_item("Export Personal Data", admin_url("export-personal-data"), "export-personal-data"),
             submenu_item("Erase Personal Data", admin_url("erase-personal-data"), "erase-personal-data"),
             submenu_item("Audit Log", admin_url("audit-log"), "audit-log"),
+            submenu_item("Link Manager", admin_url("link-manager"), "links"),
+            submenu_item("Network Sites", "/py-admin/network/sites.py", "network-sites"),
         ], capability="manage_options"),
         menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90, [
             submenu_item("General", admin_url("options-general"), "general"),

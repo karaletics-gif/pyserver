@@ -1,0 +1,50 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?><?= page_heading ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading"><?= page_heading ?></h1>
+<?py if locals().get("error"): ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<?py if locals().get("ok_msg"): ?><div class="notice notice-success"><p><?= ok_msg ?></p></div><?py end ?>
+
+<?py if mode == "network": ?>
+  <section class="card"><h2>Create Site</h2><div class="inside">
+    <form method="POST" action="/py-admin/network/sites.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <div class="form-field"><label>Domain</label><input type="text" name="domain" placeholder="sub.example.com" required></div>
+      <div class="form-field"><label>Path</label><input type="text" name="path" value="/"></div>
+      <div class="form-field"><label>Title</label><input type="text" name="title" placeholder="Second Site"></div>
+      <button class="button button-primary" type="submit">Add Site</button>
+    </form>
+  </div></section>
+  <section class="card"><h2>Registered Sites (Current blog_id: <?= current_blog_id ?>)</h2><div class="inside">
+    <table class="wp-list-table"><thead><tr><th>ID</th><th>Domain</th><th>Path</th><th>Title</th><th>Registered</th></tr></thead><tbody>
+      <?py for s in sites: ?><tr><td><?= s['blog_id'] ?></td><td><?= s['domain'] ?></td><td><code><?= s['path'] ?></code></td><td><?= s['title'] ?></td><td><?= s['registered'] ?></td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
+
+<?py elif mode == "links": ?>
+  <section class="card"><h2>Add Link</h2><div class="inside">
+    <form method="POST" action="/py-admin/link-manager.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="create">
+      <div class="form-field"><label>Name</label><input type="text" name="link_name" required></div>
+      <div class="form-field"><label>URL</label><input type="text" name="link_url" placeholder="https://example.com" required></div>
+      <div class="form-field"><label>Description</label><input type="text" name="link_description"></div>
+      <div class="form-field"><label>Visible</label><select name="link_visible"><option value="Y">Yes</option><option value="N">No</option></select></div>
+      <button class="button button-primary" type="submit">Add Link</button>
+    </form>
+  </div></section>
+  <section class="card"><h2>Links</h2><div class="inside">
+    <table class="wp-list-table"><thead><tr><th>Name</th><th>URL</th><th>Visible</th><th>Actions</th></tr></thead><tbody>
+      <?py for lk in links: ?>
+      <tr>
+        <td><strong><?= lk['name'] ?></strong></td>
+        <td><a href="<?= lk['url'] ?>" rel="noopener noreferrer"><?= lk['url'] ?></a></td>
+        <td><?= 'Yes' if lk['visible'] else 'No' ?></td>
+        <td><form method="POST" action="/py-admin/link-manager.py" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="link_id" value="<?= lk['id'] ?>"><button class="button-link-delete">Delete</button></form></td>
+      </tr>
+      <?py end ?>
+      <?py if not links: ?><tr><td colspan="4">No links yet.</td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
+<?py end ?>
+<?py endblock ?>

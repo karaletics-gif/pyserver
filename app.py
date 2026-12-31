@@ -1411,6 +1411,8 @@ def admin_switch_theme(request: Request) -> Response:
 # ── JSON API ──────────────────────────────────────────────────────────────────
 from modules.api.routes import register_api_routes
 register_api_routes(router, loader=loader, plugin_loader=plugin_loader)
+from modules.api.xmlrpc import register_xmlrpc_routes
+register_xmlrpc_routes(router)
 
 # ── Middleware with maintenance mode + logging ────────────────────────────────
 

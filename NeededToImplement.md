@@ -48,7 +48,7 @@
 | 15 | Security Hardening & Recovery Mode | ✅ Core Done | Phase 0 fixes + KSES + action nonces + rate limiting/lockout + DB-backed hashed sessions + `SECRET_KEY` + `Secure` `pyflash` (Phase 2.5) + Recovery Mode (Phase 3.1) + TOTP 2FA hook + Security Audit Log (`py_audit_log` + UI) + optional `CSP_POLICY` header (Phase 3.6, smoke tested). |
 | 16 | i18n, l10n & Accessibility | ✅ Core Done | `blocks/i18n.py` (`__()`, `_e()`, `_n()`, `_x()`, JSON catalogs, `is_rtl()`, `zoneinfo` formatting), RTL admin layout CSS, skip-to-content links, ARIA landmarks, `aria-live="polite"`, `:focus-visible`, and `prefers-reduced-motion` implemented (Phase 3.6, smoke tested). Optional: full UI string wrapping & downloadable language packs. |
 | 17 | Database, Metadata API & Migrations | 🟡 Partial | Dual-dialect ORM exists; missing unified Metadata API, `db_version` upgrade tracker, transactions/rollback API, safe prepared-SQL MySQL adapter, query profiling, backup/restore. |
-| 18 | Multisite (Network) | ❌ Missing | Single-site only; no `py_blogs`/`py_site`/`py_sitemeta`/`py_registration_log`/`py_signups`, subdomain/subdirectory routing, or Super Admin screens. |
+| 18 | Multisite (Network) | 🟡 Foundation Done | Optional `cms/multisite.py` (`py_site`, `py_blogs`, `py_sitemeta`, `py_registration_log`, `py_signups`), subdomain/subdirectory `resolve_site()`, `switch_site()`, single-use signups/activation & `/py-admin/network/sites.py` implemented (Phase 5.1, smoke tested). |
 | 19 | AI & WP 7.x APIs | ✅ Core Done | Abilities API (`/wp-abilities/v1/*` + MCP tool export), AI Client / encrypted Connectors (`Settings → Connectors`), streaming `HTMLTagProcessor`, Script Modules / Import Maps, Interactivity SSR directives, Block Bindings, SVG Icon API, Notes & reactions, Command Palette (`Ctrl+K`), and `/random/` implemented (Phases 4.3–4.4, smoke tested). |
 | 20 | CLI, Updates, Production Server & Legacy | ❌ Missing | Single-threaded stdlib `HTTPServer`; no CLI (`pywp`), core/theme/plugin updater, Link Manager UI, or optional XML-RPC. |
 
@@ -381,11 +381,11 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Network Database Tables | `py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups` | ❌ Missing | P4 | Global network tables alongside per-site prefixed tables (`py_<blog_id>_posts`, etc.). |
-| Site Resolution Middleware | Subdomain (`site1.example.com`) & Subdirectory (`/site1/`) + custom domain mapping | ❌ Missing | P4 | Route request context to correct `blog_id` DB prefix & upload folder (`/uploads/sites/<id>/`). |
-| Super Admin Role & Network Admin UI | `/py-admin/network/` (`sites`, `users`, `themes`, `plugins`, `settings`, `updates`) | ❌ Missing | P4 | Manage network-enabled themes/plugins, new sites, quotas, signup rules. |
-| User/Site Signup & Activation Flow | `wp-signup.php`, `wp-activate.php` | ❌ Missing | P4 | Uses `py_signups` and Mail API. |
-| Cross-Site Switching API | `switch_to_blog()` / `restore_current_blog()` | ❌ Missing | P4 | Context manager in Python (`with switch_site(blog_id):`). |
+| Network Database Tables | `py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups` | ✅ Implemented | P4 | Created on demand by `cms/multisite.py::ensure_multisite_tables()` (Phase 5.1, smoke tested). |
+| Site Resolution Middleware | Subdomain (`site1.example.com`) & Subdirectory (`/site1/`) + custom domain mapping | 🟡 Core Done | P4 | `resolve_site(host, path)` & `get_site_upload_dir()` implemented (Phase 5.1, smoke tested). |
+| Super Admin Role & Network Admin UI | `/py-admin/network/` (`sites`, `users`, `themes`, `plugins`, `settings`, `updates`) | 🟡 Core Done | P4 | `/py-admin/network/sites.py` (`manage_options`, Phase 5.1, smoke tested). |
+| User/Site Signup & Activation Flow | `wp-signup.php`, `wp-activate.php` | ✅ Core Done | P4 | `create_signup()` / single-use `activate_signup()` in `cms/multisite.py` (Phase 5.1, smoke tested). |
+| Cross-Site Switching API | `switch_to_blog()` / `restore_current_blog()` | ✅ Implemented | P4 | Thread-local `with switch_site(blog_id):` context manager (Phase 5.1, smoke tested). |
 
 ---
 
@@ -411,8 +411,8 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | **Safe Config Editor / Constants** | `wp-config-sample.php` / environment secrets / salts / secret key generation | 🟡 Partial | P1 | Add `SECRET_KEY` for signed cookies/tokens/encrypted connector secrets. |
 | **Automated Test Isolation & CI Matrix** | PHPUnit + Playwright E2E + MySQL/MariaDB matrix | 🟡 Partial | P1 | Fix `test_includes.py`; stop `test_final.py` from writing into `themes/default/assets/style.css`; add live MySQL CI tests & API/security/admin coverage. |
 | **Logging & Observability** | `debug.log` rotation, structured errors | 🟡 Partial | P2 | Add log rotation (`RotatingFileHandler`), fix 5xx level (`ERROR` not `WARNING`), load `.env` before reading `LOG_LEVEL`/`LOG_FILE`. |
-| **Link Manager (Blogroll)** | `wp_links` table (legacy WP feature, hidden by default since WP 3.5) | 🟡 Schema Only | P4 | Optional admin UI/API or deprecate if not needed. |
-| **XML-RPC Server** | `xmlrpc.php` (MetaWeblog/Blogger/WordPress API) | ❌ Missing | P4 | Legacy remote publishing protocol; skip or keep strictly **disabled by default** for security (REST API + Application Passwords replace it). |
+| **Link Manager (Blogroll)** | `wp_links` table (legacy WP feature, hidden by default since WP 3.5) | ✅ Implemented | P4 | `/py-admin/link-manager.py` & `/api/links` CRUD with `clean_url()` validation (Phase 5.1, smoke tested). |
+| **XML-RPC Server** | `xmlrpc.php` (MetaWeblog/Blogger/WordPress API) | ✅ Implemented (Off by Default) | P4 | `/xmlrpc.php` disabled by default (`ENABLE_XMLRPC=false` → `403`); XXE-guarded when enabled (Phase 5.1, smoke tested). |
 
 ---
 

@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 34/34 Suites Passing)
+## Test Suite Status (All Green — 35/35 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -41,6 +41,15 @@
 | **Phase 4.2 `theme.json`, Global Styles, FSE & Font Library Smoke** | **`python tests/smoke_phase4_fse_fonts.py`** | **PASS (`0`)** |
 | **Phase 4.3 HTML API, Interactivity, Bindings, Icons, Notes & `/random/` Smoke** | **`python tests/smoke_phase4_modern_apis.py`** | **PASS (`0`)** |
 | **Phase 4.4 Abilities API, MCP Export & AI Connectors Smoke** | **`python tests/smoke_phase4_abilities_ai.py`** | **PASS (`0`)** |
+| **Phase 5.1 Multisite, Links Manager & XML-RPC Smoke** | **`python tests/smoke_phase5_network_legacy.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 5.1 — Optional Multisite Foundation, Links Manager & Disabled-by-Default XML-RPC)
+
+- [x] Optional Multisite Network foundation (`cms/multisite.py`, `core/config.py`): creates `py_site`, `py_blogs`, `py_sitemeta`, `py_registration_log`, and `py_signups` on demand; `create_site()`, `list_sites()`, subdomain/subdirectory `resolve_site()`, `switch_site(blog_id)` context manager with scoped upload folder (`uploads/sites/<id>/`), single-use `create_signup()`/`activate_signup()`, and `/py-admin/network/sites.py` — smoke tested
+- [x] Links Manager (`modules/admin/network_links.py`, `templates/admin/links.html`, `modules/admin/menu.py`): CRUD UI over `py_links` at `/py-admin/link-manager.py` (with `clean_url()` guard) and `/api/links` REST endpoints — smoke tested
+- [x] Legacy XML-RPC endpoint (`modules/api/xmlrpc.py`, `core/config.py`, `app.py`): `/xmlrpc.php` **disabled by default (`ENABLE_XMLRPC=false`, returns `403`)**; when enabled, enforces XXE `<!DOCTYPE`/`<!ENTITY` guard and supports `system.listMethods`, `demo.sayHello`, and `wp.getOptions` — smoke tested
 
 ---
 
@@ -337,6 +346,6 @@
 20. [x] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)** — completed in Phase 4.4 (all of Phase 4 complete!)
 
 ### Phase 5 — Optional Network & Legacy
-21. [ ] **Multisite Network** (`py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups`, Super Admin, domain mapping)
-22. [ ] **Links Manager (`py_links` UI) & optional XML-RPC (disabled by default)**
+21. [x] **Multisite Network Foundation** — completed in Phase 5.1 (`cms/multisite.py`, 5 global tables, resolution, `switch_site()`, signups/activation, `/py-admin/network/sites.py`; per-site DB table-prefix isolation remains optional if deploying full multi-tenant network)
+22. [x] **Links Manager (`py_links` UI) & optional XML-RPC (disabled by default)** — completed in Phase 5.1 (`ENABLE_XMLRPC=false` default, XXE-guarded when enabled)
 23. [ ] **Repo Hygiene** (remove/archive unused `modules/posts/model.py`, `templates/home.html`, `templates/dashboard2.html`, isolate `test_final.py` `style.css` write, add live MySQL CI tests, update `README.md` / `USER_MANUAL.md` / stale docstrings)
