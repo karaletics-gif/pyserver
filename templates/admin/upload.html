@@ -5,30 +5,87 @@
 <a class="page-title-action" href="/py-admin/media-new.py">Add Media File</a>
 
 <div class="tablenav">
+  <div class="search-box">
+    <a class="button" href="/py-admin/upload.py?mode=grid&type=<?= mime_filter ?>&s=<?= search ?>">Grid</a>
+    <a class="button" href="/py-admin/upload.py?mode=list&type=<?= mime_filter ?>&s=<?= search ?>">List</a>
+    <form method="POST" action="/py-admin/upload.py" id="bulk-media-form" class="inline">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="bulk_delete">
+      <input type="hidden" name="media_ids" id="media-ids" value="">
+      <button class="button" type="submit" onclick="return confirm('Delete selected files permanently?')">Delete Selected</button>
+    </form>
+  </div>
   <form method="GET" action="/py-admin/upload.py" class="search-box">
+    <input type="hidden" name="mode" value="<?= mode ?>">
+    <select name="type" aria-label="Filter by type">
+      <option value="">All media items</option>
+      <option value="image/"<?py if mime_filter == "image/": ?> selected<?py end ?>>Images</option>
+      <option value="audio/"<?py if mime_filter == "audio/": ?> selected<?py end ?>>Audio</option>
+      <option value="video/"<?py if mime_filter == "video/": ?> selected<?py end ?>>Video</option>
+      <option value="document"<?py if mime_filter == "document": ?> selected<?py end ?>>Documents</option>
+    </select>
     <input type="search" name="s" value="<?= search ?>" aria-label="Search media" placeholder="Search media">
-    <button class="button">Search</button>
+    <button class="button" type="submit">Filter</button>
   </form>
-  <span class="muted"><?= len(media) ?> files</span>
+  <span class="muted"><?= total ?> item(s)</span>
 </div>
 
 <?py if media: ?>
-<div class="media-grid">
-  <?py for m in media: ?>
-  <div class="media-item">
-    <div class="thumb">
-      <?py if m.post_mime_type.startswith("image/"): ?><a href="<?= m.guid ?>"><img src="<?= m.guid ?>" alt="<?= m.title ?>"></a>
-      <?py else: ?><a href="<?= m.guid ?>"><?= m.post_mime_type ?></a><?py end ?>
+  <?py if mode == "list": ?>
+  <table class="wp-list-table">
+    <thead><tr><th style="width:28px"><input type="checkbox" id="cb-all"></th><th>File</th><th>Type</th><th>Dimensions</th><th>Uploaded</th><th>Actions</th></tr></thead>
+    <tbody>
+    <?py for m in media: ?><?py inf = media_infos.get(m.id, {}); ?>
+    <tr>
+      <td><input type="checkbox" class="cb-item" value="<?= m.id ?>"></td>
+      <td><a href="/py-admin/upload.py?item=<?= m.id ?>"><strong><?= m.title ?></strong></a></td>
+      <td><?= m.post_mime_type ?></td>
+      <td><?py if inf.get("width"): ?><?= inf["width"] ?>×<?= inf["height"] ?><?py else: ?>—<?py end ?></td>
+      <td><?= (m.created_at or "")[:10] ?></td>
+      <td>
+        <a href="/py-admin/upload.py?item=<?= m.id ?>">Edit</a> |
+        <form class="inline" method="POST" action="/py-admin/upload.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= m.id ?>"><button class="button-link-delete">Delete</button></form>
+      </td>
+    </tr>
+    <?py end ?>
+    </tbody>
+  </table>
+  <?py else: ?>
+  <div class="media-grid">
+    <?py for m in media: ?>
+    <div class="media-item">
+      <div class="thumb">
+        <?py if m.post_mime_type.startswith("image/"): ?><a href="/py-admin/upload.py?item=<?= m.id ?>"><img src="<?= m.guid ?>" alt="<?= m.title ?>" loading="lazy"></a>
+        <?py elif m.post_mime_type.startswith("audio/"): ?><a href="/py-admin/upload.py?item=<?= m.id ?>">Audio</a>
+        <?py elif m.post_mime_type.startswith("video/"): ?><a href="/py-admin/upload.py?item=<?= m.id ?>">Video</a>
+        <?py else: ?><a href="/py-admin/upload.py?item=<?= m.id ?>"><?= m.post_mime_type ?></a><?py end ?>
+      </div>
+      <div class="meta">
+        <label><input type="checkbox" class="cb-item" value="<?= m.id ?>"> <a href="/py-admin/upload.py?item=<?= m.id ?>"><?= m.title ?></a></label><br>
+        <form class="inline" method="POST" action="/py-admin/upload.py" onsubmit="return confirm('Delete this file permanently?')">
+          <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= m.id ?>">
+          <button class="button-link-delete">Delete permanently</button>
+        </form>
+      </div>
     </div>
-    <div class="meta">
-      <?= m.title ?><br>
-      <form class="inline" method="POST" action="/py-admin/upload.py" onsubmit="return confirm('Delete this file permanently?')">
-        <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= m.id ?>">
-        <button class="button-link-delete">Delete permanently</button>
-      </form>
-    </div>
+    <?py end ?>
   </div>
   <?py end ?>
-</div>
 <?py else: ?><p class="muted">No media files found.</p><?py end ?>
+
+<?py if pages > 1: ?>
+<div class="tablenav">
+  <?py if prev_url: ?><a class="button" href="<?= prev_url ?>">Previous</a><?py end ?>
+  <span class="muted">Page <?= paged ?> of <?= pages ?></span>
+  <?py if next_url: ?><a class="button" href="<?= next_url ?>">Next</a><?py end ?>
+</div>
+<?py end ?>
+
+<script>
+(function(){
+  var all=document.getElementById("cb-all"),f=document.getElementById("bulk-media-form"),h=document.getElementById("media-ids");
+  if(all)all.addEventListener("change",function(){document.querySelectorAll(".cb-item").forEach(function(cb){cb.checked=all.checked;});});
+  if(f)f.addEventListener("submit",function(){var ids=[];document.querySelectorAll(".cb-item:checked").forEach(function(cb){ids.push(cb.value);});h.value=ids.join(",");});
+})();
+</script>
 <?py endblock ?>

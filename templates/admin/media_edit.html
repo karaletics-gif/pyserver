@@ -1,0 +1,52 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Edit Media · <?= media_item.title ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Edit Media</h1>
+<a class="page-title-action" href="/py-admin/upload.py">Back to Library</a>
+
+<div class="dash-grid" style="margin-top:14px">
+  <section class="card"><h2>Preview</h2><div class="inside">
+    <?py if media_item.post_mime_type.startswith("image/"): ?>
+      <img src="<?= info['url'] ?>" alt="<?= info['alt_text'] or media_item.title ?>" style="max-width:100%;height:auto">
+    <?py elif media_item.post_mime_type.startswith("audio/"): ?>
+      <audio controls src="<?= info['url'] ?>" style="width:100%"></audio>
+    <?py elif media_item.post_mime_type.startswith("video/"): ?>
+      <video controls src="<?= info['url'] ?>" style="max-width:100%"></video>
+    <?py else: ?>
+      <p><a class="button" href="<?= info['url'] ?>" target="_blank">Open <?= info['mime_type'] ?></a></p>
+    <?py end ?>
+    <p class="muted" style="margin-top:10px">
+      URL: <code><?= info['url'] ?></code><br>
+      MIME: <?= info['mime_type'] ?>
+      <?py if info.get("width"): ?> · <?= info['width'] ?>×<?= info['height'] ?>px<?py end ?>
+      <?py if info.get("filesize"): ?> · <?= info['filesize'] ?> bytes<?py end ?>
+    </p>
+    <?py if media_item.post_mime_type.startswith("image/"): ?>
+      <?py if has_pillow: ?>
+      <div class="search-box" style="flex-wrap:wrap;margin-top:10px">
+        <?py for op, lbl in [("rotate_left", "Rotate Left"), ("rotate_right", "Rotate Right"), ("flip_h", "Flip H"), ("flip_v", "Flip V")]: ?>
+        <form class="inline" method="POST" action="/py-admin/upload.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="transform"><input type="hidden" name="id" value="<?= media_item.id ?>"><input type="hidden" name="op" value="<?= op ?>"><button class="button" type="submit"><?= lbl ?></button></form>
+        <?py end ?>
+      </div>
+      <?py else: ?><p class="muted">Install <code>Pillow</code> to enable rotate, flip, crop, and auto-thumbnails.</p><?py end ?>
+    <?py end ?>
+  </div></section>
+
+  <section class="card"><h2>Attachment Details</h2><div class="inside">
+    <form method="POST" action="/py-admin/upload.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="save_meta">
+      <input type="hidden" name="id" value="<?= media_item.id ?>">
+      <div class="form-field"><label for="title">Title</label><input type="text" id="title" name="title" class="regular-text" value="<?= info['title'] ?>" required></div>
+      <div class="form-field"><label for="alt_text">Alternative Text</label><input type="text" id="alt_text" name="alt_text" class="regular-text" value="<?= info['alt_text'] ?>"></div>
+      <div class="form-field"><label for="caption">Caption</label><textarea id="caption" name="caption" rows="2"><?= info['caption'] ?></textarea></div>
+      <div class="form-field"><label for="description">Description</label><textarea id="description" name="description" rows="4"><?= info['description'] ?></textarea></div>
+      <button class="button button-primary" type="submit">Update</button>
+    </form>
+    <form method="POST" action="/py-admin/upload.py" style="margin-top:12px" onsubmit="return confirm('Delete permanently?')">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= media_item.id ?>">
+      <button class="button-link-delete" type="submit">Delete permanently</button>
+    </form>
+  </div></section>
+</div>
+<?py endblock ?>

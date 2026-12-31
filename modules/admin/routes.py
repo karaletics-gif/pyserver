@@ -527,72 +527,116 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     @router.any(url("upload"))
     @require_capability("upload_files")
     def media_library(request: Request) -> Response:
+        from cms.media.service import (
+            MediaError, MediaNotFoundError, delete_media as svc_delete_media,
+            get_media, get_media_dict, list_media, pillow_available,
+            transform_image, update_media,
+        )
         if request.method == "POST":
-            if request.form.get("action") == "delete":
-                if _delete_media(request.form.get("id", "")):
+            action = request.form.get("action", "")
+            if action == "delete":
+                raw_id = request.form.get("id", "")
+                if raw_id.isdigit() and svc_delete_media(int(raw_id)):
                     return flash_redirect(url("upload"), "Media file deleted.", "ok")
                 return flash_redirect(url("upload"), "Media file not found.", "err")
+            if action == "bulk_delete":
+                raw_ids = request.form.get("media_ids", "")
+                ids = [int(x.strip()) for x in raw_ids.split(",") if x.strip().isdigit()]
+                removed = sum(1 for mid in ids if svc_delete_media(mid))
+                return flash_redirect(url("upload"), f"Deleted {removed} media file(s).", "ok" if removed else "err")
+            if action == "save_meta":
+                try:
+                    mid = int(request.form.get("id", "0"))
+                    update_media(
+                        mid,
+                        title=request.form.get("title", ""),
+                        alt_text=request.form.get("alt_text", ""),
+                        caption=request.form.get("caption", ""),
+                        description=request.form.get("description", ""),
+                    )
+                    return flash_redirect(url("upload", item=mid), "Media details saved.", "ok")
+                except (ValueError, MediaError) as exc:
+                    return flash_redirect(url("upload"), str(exc), "err")
+            if action == "transform":
+                try:
+                    mid = int(request.form.get("id", "0"))
+                    op = request.form.get("op", "")
+                    transform_image(mid, op)
+                    return flash_redirect(url("upload", item=mid), f"Image updated ({op}).", "ok")
+                except (ValueError, MediaError) as exc:
+                    return flash_redirect(url("upload", item=request.form.get("id", "")), str(exc), "err")
             return Response.redirect(url("upload"))
-        search = request.query_string.get("s", "").strip().lower()
-        items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
-        if search:
-            items = [m for m in items if search in m.title.lower()]
-        return page(request, "upload.html", "media", media=items, search=search, upload_url=UPLOAD_URL)
+
+        item_id = request.query_string.get("item", "").strip()
+        if item_id.isdigit():
+            try:
+                att = get_media(int(item_id))
+            except MediaNotFoundError:
+                return Response.not_found()
+            return page(
+                request, "media_edit.html", "media",
+                media_item=att, info=get_media_dict(att),
+                has_pillow=pillow_available(),
+            )
+
+        search = request.query_string.get("s", "").strip()
+        mime_filter = request.query_string.get("type", "").strip().lower()
+        mode = request.query_string.get("mode", "grid").strip().lower()
+        if mode not in ("grid", "list"):
+            mode = "grid"
+        try:
+            paged = max(1, int(request.query_string.get("paged", "1")))
+        except ValueError:
+            paged = 1
+        items, total = list_media(search=search, mime_prefix=mime_filter, page=paged, per_page=24)
+        pages = max(1, (total + 23) // 24)
+        return page(
+            request, "upload.html", "media",
+            media=items, media_infos={m.id: get_media_dict(m) for m in items},
+            search=search, mime_filter=mime_filter, mode=mode,
+            total=total, paged=paged, pages=pages,
+            prev_url=url("upload", s=search, type=mime_filter, mode=mode, paged=paged - 1) if paged > 1 else "",
+            next_url=url("upload", s=search, type=mime_filter, mode=mode, paged=paged + 1) if paged < pages else "",
+            upload_url=UPLOAD_URL,
+        )
+
+    @router.get(f"{ADMIN}/media-picker.json")
+    @require_capability("upload_files")
+    def media_picker_json(request: Request) -> Response:
+        from cms.media.service import get_media_dict, list_media
+        search = request.query_string.get("s", "").strip()
+        mime = request.query_string.get("type", "").strip()
+        items, total = list_media(search=search, mime_prefix=mime, per_page=40)
+        return Response.json({"data": [get_media_dict(m) for m in items], "total": total})
 
     @router.any(url("media-new"))
     @require_capability("upload_files")
     def media_new(request: Request) -> Response:
+        from cms.media.service import ALLOWED_UPLOADS as MEDIA_ALLOWED, MediaError, save_media_upload
         if request.method == "GET":
             return page(request, "media_new.html", "media", "new", error=None,
                         max_mb=config.MAX_UPLOAD_MB,
-                        allowed=", ".join(sorted(ALLOWED_UPLOADS)))
+                        allowed=", ".join(sorted(MEDIA_ALLOWED)))
         try:
-            _save_upload(request)
+            upload = request.files.get("file")
+            if not upload or not upload[0]:
+                raise MediaError("Choose a file to upload.")
+            filename, _declared, data = upload
+            save_media_upload(filename, data, author_id=request.user.id)
             return flash_redirect(url("upload"), "File uploaded.", "ok")
-        except ValueError as exc:
+        except (MediaError, ValueError) as exc:
             return page(request, "media_new.html", "media", "new", error=str(exc),
                         max_mb=config.MAX_UPLOAD_MB,
-                        allowed=", ".join(sorted(ALLOWED_UPLOADS)))
+                        allowed=", ".join(sorted(MEDIA_ALLOWED)))
 
-    def _save_upload(request: Request) -> None:
-        upload = request.files.get("file")
-        if not upload or not upload[0]:
-            raise ValueError("Choose a file to upload.")
-        filename, _declared, data = upload
-        extension = Path(filename).suffix.lstrip(".").lower()
-        if extension not in ALLOWED_UPLOADS:
-            raise ValueError("That file type is not allowed.")
-        if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
-            raise ValueError(f"The file is larger than {config.MAX_UPLOAD_MB} MB.")
-        stem = slugify(Path(filename).stem)
-        stored = f"{stem}-{secrets.token_hex(4)}.{extension}"
-        config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        (config.UPLOAD_DIR / stored).write_bytes(data)
-        QuerySet(Post).create(
-            title=Path(filename).stem, slug=unique_slug(stem, table="posts"), body="",
-            excerpt="", content_type="attachment", author_id=request.user.id,
-            status="inherit", post_mime_type=ALLOWED_UPLOADS[extension].split(";")[0],
-            guid=f"{UPLOAD_URL}/{stored}",
-        )
-
-    def _delete_media(raw_id: str) -> bool:
-        try:
-            item = QuerySet(Post).filter(content_type="attachment").get(id=int(raw_id))
-        except (ValueError, Post.DoesNotExist):
-            return False
-        stored = Path(item.guid).name
-        target = config.UPLOAD_DIR / stored
-        if target.is_file() and target.parent == config.UPLOAD_DIR:
-            target.unlink()
-        item.delete()
-        return True
-
-    @router.get(f"{UPLOAD_URL}/<filename>")
-    def serve_upload(request: Request, filename: str) -> Response:
-        name = Path(filename).name
-        mime = ALLOWED_UPLOADS.get(Path(name).suffix.lstrip(".").lower())
-        target = config.UPLOAD_DIR / name
-        if name != filename or not mime or not target.is_file():
+    @router.get(f"{UPLOAD_URL}/<path:relpath>")
+    def serve_upload(request: Request, relpath: str) -> Response:
+        from cms.media.service import ALLOWED_UPLOADS as MEDIA_ALLOWED, _safe_resolve_rel
+        target = _safe_resolve_rel(relpath)
+        if not target or not target.is_file():
+            return Response.not_found()
+        mime = MEDIA_ALLOWED.get(target.suffix.lstrip(".").lower())
+        if not mime:
             return Response.not_found()
         data = target.read_bytes()
         response = Response.bytes(data, content_type=mime, status=200)

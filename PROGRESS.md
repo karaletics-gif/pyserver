@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 20/20 Suites Passing)
+## Test Suite Status (All Green — 21/21 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -27,6 +27,17 @@
 | **Phase 1.5 Mail, HTTP, Cron & Auth Smoke** | **`python tests/smoke_phase1_infra_auth.py`** | **PASS (`0`)** |
 | **Phase 1.6 User Polish Smoke** | **`python tests/smoke_phase1_user_polish.py`** | **PASS (`0`)** |
 | **Phase 2.1 Comments & Moderation Smoke** | **`python tests/smoke_phase2_comments.py`** | **PASS (`0`)** |
+| **Phase 2.2 Media Pipeline Smoke** | **`python tests/smoke_phase2_media.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 2.2 — Media Library & Image Processing Pipeline)
+
+- [x] Media service (`cms/media/service.py`, `cms/media/__init__.py`): configurable `YYYY/MM` upload directories (`uploads_use_yearmonth_folders`), extended safe MIME allowlist (images, audio, video, PDF, TXT; SVG/HTML/exec blocked), strict magic-byte validation, pure-Python PNG/GIF/JPEG/WebP dimension parsing, atomic `.tmp → os.replace()` writes, `_wp_attached_file` / `_wp_attachment_metadata` / `_wp_attachment_image_alt` metadata, responsive `get_attachment_image()` w/ `srcset` & `loading="lazy"`, and optional Pillow pipeline (thumbnails, medium/large, `big_image_size_threshold`, rotate/flip/crop) with graceful fallback when Pillow is absent — smoke tested
+- [x] Multi-segment upload serving route `/py-content/uploads/<path:relpath>` with `realpath` containment + `X-Content-Type-Options: nosniff` + `Cache-Control` (`modules/admin/routes.py`) — smoke tested
+- [x] Upgraded Media Library `/py-admin/upload.py` (`templates/admin/upload.html`, `templates/admin/media_edit.html`): Grid/List toggle, MIME type filter, search, pagination, bulk delete, dedicated Attachment Edit screen (preview for image/`<audio>`/`<video>`/docs, title/alt/caption/description editor, URL/dimensions/filesize display, Pillow rotate/flip buttons) — smoke tested
+- [x] Reusable Media Picker Modal (`GET /py-admin/media-picker.json`) wired into `themes/default/editor.html`, `themes/minimal/editor.html`, and `templates/admin/post_edit.html` — smoke tested
+- [x] Media REST API (`modules/api/routes.py`): `GET/POST /api/media` (multipart OR raw binary `Content-Disposition` upload) and `GET/PUT/PATCH/DELETE /api/media/<id>` (deletes record + disk file + generated size files) — smoke tested
 
 ---
 
@@ -173,7 +184,7 @@
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
 6. [x] **Comments System** — completed in Phase 2.1 (trackbacks/pingbacks remain optional P4)
-7. [ ] **Media Pipeline** (`YYYY/MM` folders, Pillow resize/`srcset`/WebP, image crop/rotate editor, alt/caption/description editor, magic-byte validation, reusable modal picker, bulk actions)
+7. [x] **Media Pipeline** — completed in Phase 2.2 (install optional `Pillow` to activate server-side resize/crop/rotate/WebP thumbnails; AVIF/chunked upload optional later)
 8. [ ] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** (custom permalink structures, canonical & `_wp_old_slug` redirects, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `robots.txt`, author/date archives, OpenGraph)
 9. [ ] **All 7 Settings Screens + Settings API + Enqueue API** (General, Writing, Reading, Discussion, Media, Permalinks, Privacy; `options` autoload request cache; `wp_enqueue_script`/`style` registry)
 10. [ ] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key & `bcrypt` (`$wp$2y$`) WP 6.8+ import compatibility**

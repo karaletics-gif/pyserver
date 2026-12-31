@@ -797,3 +797,80 @@ def register_api_routes(router: Router, loader=None) -> None:
             return Response.json({"data": _comment_to_dict(c)})
         except CommentError as exc:
             return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+    # ── Media API ─────────────────────────────────────────────────────────────
+
+    @router.route("/api/media", methods=["GET", "POST"])
+    def api_media_collection(request: Request) -> Response:
+        import re as _re
+        from cms.media.service import MediaError, get_media_dict, list_media, save_media_upload
+        if request.method == "POST":
+            if err := _require_auth(request):
+                return err
+            if err := _require_cap(request, "upload_files"):
+                return err
+            upload = request.files.get("file") if getattr(request, "files", None) else None
+            if upload and upload[0]:
+                filename, _ct, data = upload
+                alt = request.form.get("alt_text", "")
+                caption = request.form.get("caption", "")
+                title = request.form.get("title", "")
+            else:
+                disp = request.header("Content-Disposition", "")
+                m = _re.search(r'filename="?([^";]+)"?', disp)
+                if not m:
+                    return _json_err("Provide multipart 'file' field or Content-Disposition filename header.", "VALIDATION_ERROR", 400)
+                filename = m.group(1)
+                data = request.body if isinstance(request.body, (bytes, bytearray)) else b""
+                alt = ""
+                caption = ""
+                title = ""
+            try:
+                item = save_media_upload(filename, bytes(data), author_id=request.user.id,
+                                         title=title, alt_text=alt, caption=caption)
+                return Response.json({"data": get_media_dict(item)}, status=201)
+            except MediaError as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+        try:
+            page_no = max(1, int(request.query_string.get("page", "1")))
+            per_page = min(100, max(1, int(request.query_string.get("per_page", "24"))))
+        except ValueError:
+            return _json_err("Invalid pagination.", "INVALID_PARAM")
+        items, total = list_media(
+            search=request.query_string.get("s", ""),
+            mime_prefix=request.query_string.get("mime", ""),
+            page=page_no, per_page=per_page,
+        )
+        return Response.json({"data": [get_media_dict(m) for m in items], "total": total, "page": page_no, "per_page": per_page})
+
+    @router.route("/api/media/<mid>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_media_resource(request: Request, mid: str) -> Response:
+        from cms.media.service import MediaError, MediaNotFoundError, delete_media, get_media, get_media_dict, update_media
+        try:
+            item = get_media(int(mid))
+        except (ValueError, MediaNotFoundError):
+            return _json_err("Media not found.", "NOT_FOUND", 404)
+        if request.method == "GET":
+            return Response.json({"data": get_media_dict(item)})
+        if err := _require_auth(request):
+            return err
+        if err := _require_cap(request, "upload_files"):
+            return err
+        if request.method == "DELETE":
+            delete_media(item.id)
+            return Response.json({"deleted": True, "id": item.id})
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        try:
+            updated = update_media(
+                item.id,
+                title=raw.get("title") if isinstance(raw.get("title"), str) else None,
+                alt_text=raw.get("alt_text") if isinstance(raw.get("alt_text"), str) else None,
+                caption=raw.get("caption") if isinstance(raw.get("caption"), str) else None,
+                description=raw.get("description") if isinstance(raw.get("description"), str) else None,
+            )
+            return Response.json({"data": get_media_dict(updated)})
+        except MediaError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)

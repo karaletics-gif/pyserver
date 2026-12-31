@@ -48,11 +48,21 @@
     <div class="form-field"><label for="scheduled_at">Schedule / Publish Date (UTC)</label><input type="text" id="scheduled_at" name="scheduled_at" style="width:100%" placeholder="YYYY-MM-DD HH:MM:SS" value="<?= form.get('scheduled_at', (item.published_at or '') if item and item.status == 'future' else '') ?>"></div>
     <div class="form-field"><label for="post_password">Password Protection (optional)</label><input type="text" id="post_password" name="post_password" style="width:100%" value="<?= form.get('post_password', (item.post_password or '') if item else '') ?>"></div>
     <div class="form-field"><label for="featured_image_id">Featured Image</label>
-      <select id="featured_image_id" name="featured_image_id" style="width:100%">
-        <option value="">None</option>
-        <?py for m in media_items: ?><option value="<?= m.id ?>"<?py if featured_id == m.id: ?> selected<?py end ?>><?= m.title ?></option><?py end ?>
-      </select>
+      <div style="display:flex;gap:6px">
+        <select id="featured_image_id" name="featured_image_id" style="width:100%">
+          <option value="">None</option>
+          <?py for m in media_items: ?><option value="<?= m.id ?>"<?py if featured_id == m.id: ?> selected<?py end ?>><?= m.title ?></option><?py end ?>
+        </select>
+        <button type="button" class="button" id="py-open-media-picker">Choose</button>
+      </div>
     </div>
+    <div id="py-media-modal" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center">
+      <div style="background:#fff;max-width:720px;width:92%;max-height:80vh;overflow:auto;padding:18px;border-radius:4px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><strong>Media Library</strong><button type="button" class="button" onclick="var m=document.getElementById('py-media-modal');m.hidden=true;m.style.display='none';">Close</button></div>
+        <div id="py-media-grid" class="media-grid"></div>
+      </div>
+    </div>
+    <script>(function(){var btn=document.getElementById("py-open-media-picker"),modal=document.getElementById("py-media-modal"),grid=document.getElementById("py-media-grid"),sel=document.getElementById("featured_image_id");if(!btn)return;btn.addEventListener("click",function(){modal.hidden=false;modal.style.display="flex";fetch("/py-admin/media-picker.json").then(function(r){return r.json();}).then(function(d){grid.innerHTML="";(d.data||[]).forEach(function(item){var card=document.createElement("button");card.type="button";card.className="media-item";card.style.cursor="pointer";card.innerHTML='<div class="thumb">'+(item.mime_type.indexOf("image/")===0?'<img src="'+item.url+'" alt="">':item.mime_type)+'</div><div class="meta"></div>';card.querySelector(".meta").textContent=item.title;card.addEventListener("click",function(){if(sel){if(!sel.querySelector('option[value="'+item.id+'"]')){var o=document.createElement("option");o.value=item.id;o.textContent=item.title;sel.appendChild(o);}sel.value=String(item.id);}modal.hidden=true;modal.style.display="none";});grid.appendChild(card);});});});})();</script>
     <?py if post_type == "page": ?>
     <div class="form-field"><label for="post_parent">Parent Page</label>
       <select id="post_parent" name="post_parent" style="width:100%">
