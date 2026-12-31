@@ -412,14 +412,24 @@ check("switched back",           _app.loader.active.slug == "default")
 r = go("POST", "/admin/theme", {"theme": "nonexistent_theme"}, a_sess)
 check("bad theme: still default", _app.loader.active.slug == "default")
 
-# Theme assets
+# Theme assets (isolated: restore or remove temporary test asset afterwards)
 import os
 asset_path = "themes/default/assets/style.css"
+_had_asset = os.path.exists(asset_path)
+_old_asset = open(asset_path, "rb").read() if _had_asset else None
 os.makedirs(os.path.dirname(asset_path), exist_ok=True)
-with open(asset_path, "w") as f: f.write("body{color:red}")
-r = go("GET", "/themes/default/assets/style.css")
-check("asset served 200",        r.status == 200)
-check("correct content-type",    "css" in r.content_type)
+try:
+    with open(asset_path, "w") as f:
+        f.write("body{color:red}")
+    r = go("GET", "/themes/default/assets/style.css")
+    check("asset served 200",        r.status == 200)
+    check("correct content-type",    "css" in r.content_type)
+finally:
+    if _had_asset and _old_asset is not None:
+        with open(asset_path, "wb") as f:
+            f.write(_old_asset)
+    elif os.path.exists(asset_path):
+        os.unlink(asset_path)
 
 r = go("GET", "/themes/default/assets/../../theme.py")
 check("path traversal blocked",  r.status == 404)

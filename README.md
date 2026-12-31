@@ -153,7 +153,7 @@ All API responses use JSON. Public read endpoints include:
 | `GET /api/posts/<slug>` | A post; signed-in users can view drafts |
 | `GET /api/search?q=<term>` | Search published posts; query must be at least two characters |
 
-`POST /api/posts`, `PUT` or `PATCH /api/posts/<slug>`, and `DELETE /api/posts/<slug>` require a signed-in session and the corresponding capability. The app uses its `pysess` cookie for API authentication. Unsafe requests with a session must also send a valid CSRF token in `_csrf` or `X-CSRF-Token`.
+`POST /api/posts`, `PUT` or `PATCH /api/posts/<slug>`, and `DELETE /api/posts/<slug>` require a signed-in session (or Application Password HTTP Basic Auth / `X-Session-Token`). Cookie-authenticated unsafe requests must send a valid CSRF token in `_csrf` or `X-CSRF-Token`. All core APIs are also exposed under `/wp-json/wp/v2/*` with `/wp-json/` discovery.
 
 Example public request:
 
@@ -163,38 +163,54 @@ curl "http://localhost:8080/api/posts?page=1&per_page=10"
 
 ## Tests
 
-Run from the repository root:
+Run all 35 unit and smoke test suites (in-memory SQLite `:memory:`):
 
 ```bash
-python -m modules.auth.test_auth
-python -m modules.test_orm
-python -m database.test_installer
-python -m database.test_py_schema
-python -m cms.content.test_content
-python -m templates.test_template
-python -m templates.test_integration
-python test_post_editor.py
-python test_final.py
+python scripts/run_all_tests.py
 ```
+
+CI runs the same runner automatically on GitHub Actions (`.github/workflows/ci.yml`) for Python 3.11 and 3.12.
+
+## CLI Tool (`pywp.py`)
+
+PyServer includes a stdlib WP-CLI equivalent supporting `--json`:
+
+```bash
+python pywp.py core info --json
+python pywp.py option set site_name "My PyServer Site"
+python pywp.py post list --status=published
+python pywp.py cache flush
+python pywp.py cron list
+python pywp.py search-replace old.example new.example --dry-run
+python pywp.py export backup.xml
+python pywp.py db backup backup.sql   # SQLite only; use mysqldump for MySQL
+```
+
+## WordPress-Parity Feature Highlights
+
+- **Content, Taxonomies & Lifecycle**: posts/pages/CPTs, hierarchical pages, categories/tags/custom taxonomies, term meta, drafts/pending/private/future/trash, password-protected posts, sticky posts, autosaves, revision diffs, KSES sanitization, shortcodes, `wpautop`, and editorial Notes + emoji reactions.
+- **Users, Auth & Security**: 6 WordPress-aligned roles & 40+ capabilities, PBKDF2 + optional `$wp$2y$` bcrypt verifier, persistent DB-backed hashed sessions, action-scoped HMAC nonces, login/reset/comment rate limiting, password reset & email verification, Application Passwords (Basic Auth), optional RFC 6238 TOTP 2FA + backup codes, Security Audit Log (`/py-admin/audit-log.py`), security headers + optional `CSP_POLICY`, and Recovery Mode for plugins.
+- **Media, Discovery & Performance**: `YYYY/MM` uploads, magic-byte validation, pure-Python dimension sniffing + optional Pillow transforms, comments w/ threading & moderation queue, Rewrite API & permalinks, `_wp_old_slug` `301`, RSS/Atom/RDF feeds, `/wp-sitemap.xml`, `/robots.txt`, SEO/OpenGraph tags, Object Cache (+ `dropins/object-cache.py` hook), Transients (+ daily cron GC), HTTP `ETag`/`304`/gzip, and SQLite FTS5 / `LIKE` search across posts & pages.
+- **Plugins, Themes, FSE & Modern WP 6.5–7.2 APIs**: `PluginLoader` (`mu-plugins/`, `dropins/`, ZIP installer, file editor), child themes, Customizer w/ draft/scheduled changesets, live inactive-theme preview, nested menus + Quick Add, 11 classic widgets, Block Grammar parser & pure-Python Block Registry (23 core blocks + synced patterns), `theme.json`, Global Styles w/ revisions, Site Editor (`/py-admin/site-editor.py`), Font Library (`@font-face`), streaming `HTMLTagProcessor`, Script Modules / Import Maps, Interactivity SSR directives, Block Bindings, SVG Icon API, Command Palette (`Ctrl+K`), `/random/`, Abilities API (`/wp-json/wp-abilities/v1/*` + MCP export), AI Client / encrypted Connectors (`Settings → Connectors`), optional Multisite foundation (`/py-admin/network/sites.py`), Link Manager (`/py-admin/link-manager.py`), and disabled-by-default `/xmlrpc.php`.
+- **REST & Admin**: `/wp-json/` discovery index, `/wp-json/wp/v2/*` proxy aliases, `X-WP-Total`/`X-WP-TotalPages`, `?_fields=`, `/api/batch/v1`, configurable `CORS_ORIGINS`, all 7 classic Settings screens + Connectors, Site Health (`/wp-site-health/v1/tests`), WXR 1.2 XML export/import (XXE-guarded), GDPR personal data export/erase, i18n/RTL/`zoneinfo`, and WCAG 2.1 AA skip-links/ARIA.
 
 ## Project Layout
 
 ```text
-app.py                         Application entry point and route registration
-core/                          HTTP request, response, router, and server
-database/                      ORM, installer, WordPress schema, and migrations
-modules/auth/                  Passwords, sessions, roles, and auth services
-modules/api/                   JSON API routes
-cms/                           Auth middleware, users, settings, and content (posts, revisions, slugs)
-templates/                     Internal account/admin templates and partials
-themes/                        Public-facing Default and Minimal themes
-blocks/                        CSRF, flash, logging, and theme loading
-cookie/                        Template engine and hooks
-docs/PyServer_User_Manual_2026-10-08.docx Updated end-user guide
-.htaccess                      Apache reverse proxy and private-file rules
-requirements.txt               MySQL/MariaDB connector dependency
+app.py                         Application entry point, middleware stack, and route registration
+pywp.py                        Stdlib WP-CLI equivalent
+core/                          HTTP request, response, router, config, and threaded server + WSGI
+database/                      ORM, installer, WordPress schema, meta API, and migrations
+modules/auth/                  Passwords, DB sessions, roles, app passwords, and TOTP 2FA
+modules/api/                   JSON API, /wp-json/wp/v2/*, batch, CORS, and optional XML-RPC
+modules/admin/                 Admin screens, Settings API, Customizer, Widgets, Tools, Plugins, Site Editor, Connectors
+cms/                           Content lifecycle, taxonomies, comments, media, rewrites, feeds, sitemaps, SEO, search, multisite
+blocks/                        Cache, cron, mail, HTTP client, plugins, registry, FSE, HTML API, interactivity, icons, notes, abilities, AI client, i18n, audit
+cookie/                        Template engine, hooks, KSES sanitizer, shortcodes, formatting, enqueue
+scripts/run_all_tests.py       Cross-platform runner for all 35 test suites
+templates/ & themes/           Admin/account templates and bundled Default & Minimal themes
 ```
 
 ## Current Limitations
 
-This is a prototype and learning project, not a hardened production CMS. Sessions are held in memory and are lost when the process restarts. The built-in HTTP server does not provide TLS or production-grade concurrency. Use the Apache proxy only behind TLS, and add persistent session storage, backups, and a reviewed deployment configuration before exposing it to the public internet.
+The automated test suite and CI run against in-memory SQLite (`:memory:`), `MAIL_BACKEND=memory`, and pluggable transports — live MySQL/MariaDB, live SMTP servers, external Redis drop-ins, optional `Pillow` image transforms, optional `bcrypt`, and live external LLM providers are not exercised in automated CI. For public production deployment, run behind TLS/reverse proxy (Apache/Nginx), set a strong `SECRET_KEY`, keep `DEBUG=false`, keep `ENABLE_XMLRPC=false`, and configure scheduled backups.

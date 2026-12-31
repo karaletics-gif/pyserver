@@ -42,6 +42,16 @@
 | **Phase 4.3 HTML API, Interactivity, Bindings, Icons, Notes & `/random/` Smoke** | **`python tests/smoke_phase4_modern_apis.py`** | **PASS (`0`)** |
 | **Phase 4.4 Abilities API, MCP Export & AI Connectors Smoke** | **`python tests/smoke_phase4_abilities_ai.py`** | **PASS (`0`)** |
 | **Phase 5.1 Multisite, Links Manager & XML-RPC Smoke** | **`python tests/smoke_phase5_network_legacy.py`** | **PASS (`0`)** |
+| **Unified Runner (All 35 Suites)** | **`python scripts/run_all_tests.py`** | **PASS (`35/35`)** |
+
+---
+
+## ✅ Completed (Phase 5.2 — Repo Hygiene, Test Isolation, CI Workflow & Documentation)
+
+- [x] Isolated `test_final.py`'s write to `themes/default/assets/style.css` with `try`/`finally` backup/restore so running the suite leaves the working tree clean — verified
+- [x] Removed unused legacy files `modules/posts/model.py` (and empty `modules/posts/`) and `templates/home.html`; retained `templates/dashboard2.html` because `templates/test_includes.py` actively tests it
+- [x] Added cross-platform `scripts/run_all_tests.py` (runs all 35 suites on `DB_PATH=:memory:`) and `.github/workflows/ci.yml` (Python 3.11 & 3.12 matrix) — verified (`35/35` passing)
+- [x] Updated `README.md` with the current architecture, `pywp.py` CLI guide, complete WordPress-parity feature summary, `scripts/run_all_tests.py`, and accurate testing/deployment caveats
 
 ---
 
@@ -348,4 +358,4 @@
 ### Phase 5 — Optional Network & Legacy
 21. [x] **Multisite Network Foundation** — completed in Phase 5.1 (`cms/multisite.py`, 5 global tables, resolution, `switch_site()`, signups/activation, `/py-admin/network/sites.py`; per-site DB table-prefix isolation remains optional if deploying full multi-tenant network)
 22. [x] **Links Manager (`py_links` UI) & optional XML-RPC (disabled by default)** — completed in Phase 5.1 (`ENABLE_XMLRPC=false` default, XXE-guarded when enabled)
-23. [ ] **Repo Hygiene** (remove/archive unused `modules/posts/model.py`, `templates/home.html`, `templates/dashboard2.html`, isolate `test_final.py` `style.css` write, add live MySQL CI tests, update `README.md` / `USER_MANUAL.md` / stale docstrings)
+23. [x] **Repo Hygiene** — completed in Phase 5.2 (removed unused `modules/posts/model.py` & `templates/home.html`, kept tested `templates/dashboard2.html`, isolated `test_final.py` `style.css` write, added `scripts/run_all_tests.py` & `.github/workflows/ci.yml`, updated `README.md`; live MySQL CI job remains optional when configuring DB secrets/service)
