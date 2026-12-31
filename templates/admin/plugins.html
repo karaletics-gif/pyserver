@@ -1,0 +1,76 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Plugins<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading"><?py if locals().get("install_mode"): ?>Add New Plugin<?py else: ?>Plugins<?py end ?></h1>
+<?py if not locals().get("install_mode") and file_mods_allowed: ?><a class="page-title-action" href="/py-admin/plugin-install.py">Upload Plugin</a><?py end ?>
+
+<?py if locals().get("install_mode"): ?>
+<section class="card" style="margin-top:14px"><h2>Upload a plugin (.zip)</h2><div class="inside">
+  <form method="POST" action="/py-admin/plugin-install.py" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <p class="muted">Archive must contain one top-level folder with <code>plugin.py</code> (max <?= max_mb ?> MB).</p>
+    <input type="file" name="plugin_zip" accept=".zip" required>
+    <button class="button button-primary" type="submit">Install Now</button>
+  </form>
+</div></section>
+<?py else: ?>
+<ul class="subsubsub">
+  <?py for k, lbl in [("all","All"),("active","Active"),("inactive","Inactive"),("paused","Paused"),("mustuse","Must-Use"),("dropins","Drop-ins")]: ?>
+  <li><a href="/py-admin/plugins.py?plugin_status=<?= k ?>"<?py if status == k: ?> class="current"<?py end ?>><?= lbl ?> <span class="muted">(<?= counts.get(k, 0) ?>)</span></a></li>
+  <?py end ?>
+</ul>
+
+<?py if status == "mustuse": ?>
+<table class="wp-list-table"><thead><tr><th>Plugin</th><th>File</th><th>Description</th></tr></thead><tbody>
+  <?py if mu_plugins: ?><?py for m in mu_plugins: ?><tr><td><strong><?= m['name'] ?></strong> <span class="muted">v<?= m['version'] ?></span></td><td><code><?= m['file'] ?></code></td><td><?= m['description'] ?></td></tr><?py end ?>
+  <?py else: ?><tr><td colspan="3">No must-use plugins found.</td></tr><?py end ?>
+</tbody></table>
+<?py elif status == "dropins": ?>
+<table class="wp-list-table"><thead><tr><th>Drop-in</th><th>Purpose</th></tr></thead><tbody>
+  <?py if dropins: ?><?py for d in dropins: ?><tr><td><code><?= d['file'] ?></code></td><td><?= d['purpose'] ?></td></tr><?py end ?>
+  <?py else: ?><tr><td colspan="2">No drop-ins installed.</td></tr><?py end ?>
+</tbody></table>
+<?py else: ?>
+<div class="tablenav">
+  <form method="POST" action="/py-admin/plugins.py" id="bulk-plugin-form" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="bulk"><input type="hidden" name="plugin_slugs" id="plugin-slugs" value="">
+    <select name="bulk_action"><option value="">Bulk actions</option><option value="activate">Activate</option><option value="deactivate">Deactivate</option><?py if file_mods_allowed: ?><option value="delete">Delete</option><?py end ?></select>
+    <button class="button" type="submit">Apply</button>
+  </form>
+  <form method="GET" action="/py-admin/plugins.py" class="search-box">
+    <input type="hidden" name="plugin_status" value="<?= status ?>">
+    <input type="search" name="s" value="<?= search ?>" placeholder="Search plugins">
+    <button class="button" type="submit">Search</button>
+  </form>
+</div>
+
+<table class="wp-list-table">
+  <thead><tr><th style="width:28px"><input type="checkbox" id="cb-all"></th><th>Plugin</th><th>Description</th></tr></thead>
+  <tbody>
+  <?py if plugins: ?>
+    <?py for p in plugins: ?>
+    <tr>
+      <td><input type="checkbox" class="cb-item" value="<?= p['slug'] ?>"></td>
+      <td><strong><?= p['name'] ?></strong><?py if p['paused']: ?> <span class="status-pill" style="background:#fee2e2;color:#991b1b">Paused</span><?py elif p['active']: ?> <span class="status-pill status-published">Active</span><?py end ?>
+        <div class="row-actions" style="visibility:visible">
+          <?py if p['paused']: ?>
+            <form class="inline" method="POST" action="/py-admin/plugins.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="resume"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete" style="color:#0a5c1f">Resume</button></form> |
+            <form class="inline" method="POST" action="/py-admin/plugins.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="deactivate"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete">Deactivate</button></form>
+          <?py elif p['active']: ?>
+            <form class="inline" method="POST" action="/py-admin/plugins.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="deactivate"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete" style="color:#2271b1">Deactivate</button></form>
+          <?py else: ?>
+            <form class="inline" method="POST" action="/py-admin/plugins.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="activate"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete" style="color:#0a5c1f">Activate</button></form>
+            <?py if file_mods_allowed: ?> | <form class="inline" method="POST" action="/py-admin/plugins.py" onsubmit="return confirm('Delete this plugin?')"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete">Delete</button></form><?py end ?>
+          <?py end ?>
+        </div>
+      </td>
+      <td><?= p['description'] or '' ?><br><span class="muted">Version <?= p['version'] ?><?py if p['author']: ?> · By <?= p['author'] ?><?py end ?><?py if p['requires_plugins']: ?> · Requires: <?= ", ".join(p['requires_plugins']) ?><?py end ?></span><?py if p['paused']: ?><br><span style="color:#991b1b">Recovery error: <?= p['paused'].get('error', '') ?></span><?py end ?></td>
+    </tr>
+    <?py end ?>
+  <?py else: ?><tr><td colspan="3">No plugins found.</td></tr><?py end ?>
+  </tbody>
+</table>
+<script>(function(){var a=document.getElementById("cb-all"),f=document.getElementById("bulk-plugin-form"),h=document.getElementById("plugin-slugs");if(a)a.addEventListener("change",function(){document.querySelectorAll(".cb-item").forEach(function(cb){cb.checked=a.checked;});});if(f)f.addEventListener("submit",function(){var ids=[];document.querySelectorAll(".cb-item:checked").forEach(function(cb){ids.push(cb.value);});h.value=ids.join(",");});})();</script>
+<?py end ?>
+<?py end ?>
+<?py endblock ?>

@@ -62,7 +62,7 @@ def _now() -> str:
     return _utc_now()
 
 
-def register_admin_routes(router, render, flash_redirect, loader) -> None:
+def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=None) -> None:
     """
     render(template, request, extra) -> str      internal template renderer
     flash_redirect(location, message, kind)      redirect with a flash notice
@@ -762,6 +762,10 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
 
     from modules.admin.appearance import register_appearance_routes
     register_appearance_routes(router, page, flash_redirect, loader)
+
+    if plugin_loader is not None:
+        from modules.admin.plugins import register_plugin_routes
+        register_plugin_routes(router, page, flash_redirect, plugin_loader)
 
     # ── Users ────────────────────────────────────────────────────────────────
 

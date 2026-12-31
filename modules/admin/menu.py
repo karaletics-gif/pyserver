@@ -89,6 +89,11 @@ def _builtin_items() -> list[dict]:
             submenu_item("Add Media File", admin_url("media-new"), "new")], capability="upload_files"),
         menu_item("comments", "Comments", admin_url("edit-comments"), "\u2709", 30, capability="moderate_comments"),
         menu_item("appearance", "Appearance", admin_url("themes"), "\u2726", 60, capability="switch_themes"),
+        menu_item("plugins", "Plugins", admin_url("plugins"), "\u29c9", 65, [
+            submenu_item("Installed Plugins", admin_url("plugins"), "all"),
+            submenu_item("Add New Plugin", admin_url("plugin-install"), "new"),
+            submenu_item("Plugin File Editor", admin_url("plugin-editor"), "editor"),
+        ], capability="activate_plugins"),
         menu_item("users", "Users", admin_url("users"), "\u263a", 70, [
             submenu_item("All Users", admin_url("users"), "all"),
             submenu_item("Add New User", admin_url("user-new"), "new"),

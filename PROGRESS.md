@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 24/24 Suites Passing)
+## Test Suite Status (All Green — 25/25 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -31,6 +31,15 @@
 | **Phase 2.3 Rewrites, Feeds, Sitemaps & SEO Smoke** | **`python tests/smoke_phase2_discovery.py`** | **PASS (`0`)** |
 | **Phase 2.4 Settings & Enqueue Smoke** | **`python tests/smoke_phase2_settings_enqueue.py`** | **PASS (`0`)** |
 | **Phase 2.5 Security & DB Sessions Smoke** | **`python tests/smoke_phase2_security_sessions.py`** | **PASS (`0`)** |
+| **Phase 3.1 Plugin System Smoke** | **`python tests/smoke_phase3_plugins.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.1 — Plugin System, `mu-plugins/`, Drop-Ins & Recovery Mode)
+
+- [x] `PluginLoader` (`blocks/plugin_loader.py`): safe AST metadata parser (`PLUGIN_NAME`, `PLUGIN_VERSION`, `PLUGIN_AUTHOR`, `PLUGIN_DESCRIPTION`, `PLUGIN_URL`, `REQUIRES_PYSERVER`, `REQUIRES_PLUGINS`, `LICENSE`), lifecycle hooks (`register_activation_hook`, `register_deactivation_hook`, `register_uninstall_hook` + `uninstall.py`), bidirectional dependency checks, Recovery Mode crash isolation (pauses offending plugin in `_paused_plugins` + emails `admin_email`), `mu-plugins/` auto-loader, `dropins/` discovery (`db.py`, `object-cache.py`, `advanced-cache.py`, `maintenance.py`, `fatal-error-handler.py`), and safe ZIP installer (byte/entry/traversal/symlink/AST syntax guards) — smoke tested
+- [x] Admin screens (`modules/admin/plugins.py`, `templates/admin/plugins.html`, `templates/admin/plugin_editor.html`, `modules/admin/menu.py`): `/py-admin/plugins.py` (All/Active/Inactive/Paused/Must-Use/Drop-ins tabs, search, Activate/Deactivate/Resume/Delete, bulk actions), `/py-admin/plugin-install.py`, `/py-admin/plugin-editor.py` (atomic save + `ast.parse` syntax check + traversal guard), gated by `activate_plugins`/`install_plugins`/`edit_plugins`, `DISALLOW_FILE_EDIT`, and new `DISALLOW_FILE_MODS` (`core/config.py`) — smoke tested
+- [x] Plugins REST API (`modules/api/routes.py`): `GET /api/plugins`, `POST /api/plugins/<slug>/activate`, `POST /api/plugins/<slug>/deactivate` — smoke tested
 
 ---
 
@@ -221,7 +230,7 @@
 10. [x] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key** — completed in Phase 2.5 (live `bcrypt` `$wp$2y$` package dependency test optional if importing WP 6.8+ DBs)
 
 ### Phase 3 — Plugins, Full REST API, Tools & Ops
-11. [ ] **Plugin System** (`plugins/`, lifecycle hooks, zip installer, Plugin File Editor, `mu-plugins/`, drop-ins, `DISALLOW_FILE_MODS`, Recovery Mode)
+11. [x] **Plugin System** — completed in Phase 3.1 (`blocks/plugin_loader.py`, `mu-plugins/`, `dropins/`, Recovery Mode, ZIP installer, Plugin Editor, `DISALLOW_FILE_MODS`, `/api/plugins`)
 12. [ ] **Complete `/wp-json/wp/v2/*` REST API** (discovery index, schemas, pages, media, comments, categories, tags, taxonomies, users, revisions, autosaves, menus, widgets, settings write, Application Passwords, batching, CORS)
 13. [ ] **Tools, Site Health, WXR XML Import/Export & GDPR** (Site Health + REST, WXR export/import, converters, personal data export/erase)
 14. [ ] **Transients, Object Cache (Redis drop-in), ETag/304/Gzip, FTS5/FULLTEXT Search**

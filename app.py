@@ -1211,8 +1211,15 @@ def change_pw_page(request: Request) -> Response:
 
 # ── Admin ─────────────────────────────────────────────────────────────────────
 
+from blocks.plugin_loader import PluginLoader
+PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "plugins")
+MU_PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "mu-plugins")
+DROPINS_DIR = os.path.join(os.path.dirname(__file__), "dropins")
+plugin_loader = PluginLoader(PLUGINS_DIR, hooks=hooks, mu_dir=MU_PLUGINS_DIR, dropins_dir=DROPINS_DIR)
+plugin_loader.load_all()
+
 from modules.admin.routes import register_admin_routes
-register_admin_routes(router, admin_render, _redirect_with_flash, loader)
+register_admin_routes(router, admin_render, _redirect_with_flash, loader, plugin_loader=plugin_loader)
 
 @router.get("/admin")
 def legacy_admin_route(request: Request) -> Response:
@@ -1358,7 +1365,7 @@ def admin_switch_theme(request: Request) -> Response:
 
 # ── JSON API ──────────────────────────────────────────────────────────────────
 from modules.api.routes import register_api_routes
-register_api_routes(router, loader=loader)
+register_api_routes(router, loader=loader, plugin_loader=plugin_loader)
 
 # ── Middleware with maintenance mode + logging ────────────────────────────────
 

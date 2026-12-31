@@ -103,7 +103,7 @@ def _post_to_dict_full(post) -> dict:
 
 # ── Route registration ────────────────────────────────────────────────────────
 
-def register_api_routes(router: Router, loader=None) -> None:
+def register_api_routes(router: Router, loader=None, plugin_loader=None) -> None:
     """Call once from app.py to mount all /api/* routes."""
 
     def _escape_like(term: str) -> str:
@@ -873,4 +873,40 @@ def register_api_routes(router: Router, loader=None) -> None:
             )
             return Response.json({"data": get_media_dict(updated)})
         except MediaError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+    # ── Plugins API ───────────────────────────────────────────────────────────
+
+    @router.get("/api/plugins")
+    def api_plugins_list(request: Request) -> Response:
+        if err := _require_auth(request):
+            return err
+        if err := _require_cap(request, "activate_plugins"):
+            return err
+        if plugin_loader is None:
+            return Response.json({"data": [], "mu_plugins": [], "dropins": []})
+        return Response.json({
+            "data": plugin_loader.discover_plugins(),
+            "mu_plugins": plugin_loader.discover_mu_plugins(),
+            "dropins": plugin_loader.discover_dropins(),
+        })
+
+    @router.post("/api/plugins/<slug>/<action>")
+    def api_plugin_action(request: Request, slug: str, action: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        if err := _require_cap(request, "activate_plugins"):
+            return err
+        if plugin_loader is None:
+            return _json_err("Plugin loader unavailable.", "UNAVAILABLE", 503)
+        from blocks.plugin_loader import PluginError
+        try:
+            if action == "activate":
+                plugin_loader.activate(slug)
+            elif action == "deactivate":
+                plugin_loader.deactivate(slug)
+            else:
+                return _json_err("Unsupported action.", "NOT_FOUND", 404)
+            return Response.json({"ok": True, "slug": slug, "action": action})
+        except PluginError as exc:
             return _json_err(str(exc), "VALIDATION_ERROR", 400)

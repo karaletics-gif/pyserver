@@ -1,0 +1,22 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Plugin File Editor<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Plugin File Editor</h1>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<?py if plugins: ?>
+<form method="GET" action="/py-admin/plugin-editor.py" class="search-box" style="margin:10px 0 14px">
+  <select name="plugin"><?py for p in plugins: ?><option value="<?= p['slug'] ?>"<?py if p['slug'] == selected_slug: ?> selected<?py end ?>><?= p['name'] ?></option><?py end ?></select>
+  <select name="file"><?py for f in files: ?><option value="<?= f ?>"<?py if f == selected_file: ?> selected<?py end ?>><?= f ?></option><?py end ?></select>
+  <button class="button" type="submit">Select</button>
+</form>
+<section class="card"><h2>Editing <code><?= selected_slug ?>/<?= selected_file ?></code></h2><div class="inside">
+  <form method="POST" action="/py-admin/plugin-editor.py">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="plugin" value="<?= selected_slug ?>">
+    <input type="hidden" name="file" value="<?= selected_file ?>">
+    <textarea name="content" rows="20" style="font-family:Consolas,monospace"><?= content ?></textarea>
+    <button class="button button-primary" type="submit" style="margin-top:8px">Update File</button>
+  </form>
+</div></section>
+<?py else: ?><p class="muted">No plugins installed.</p><?py end ?>
+<?py endblock ?>

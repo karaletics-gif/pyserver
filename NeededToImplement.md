@@ -38,7 +38,7 @@
 | 5 | Media Library & Image Pipeline | ✅ Core Done | `YYYY/MM` folders, atomic writes, magic-byte MIME check, PNG/GIF/JPEG/WebP dimension parsing, metadata editor, Grid/List/Filter/Bulk Delete, reusable picker modal, `/api/media`, and optional Pillow resize/`srcset`/edit pipeline implemented (Phase 2.2, smoke tested; `Pillow` not installed in this env). |
 | 6 | Block Editor, Shortcodes & Embeds | 🟡 Partial (Classic Ready) | KSES sanitizer, Shortcode API, `wpautop` / `the_content` pipeline, `body_rendered` API, live preview & editor toolbar implemented (Phase 1.4, smoke tested); still missing Block Editor/FSE, oEmbed, Synced Patterns UI, Block Bindings, Interactivity API. |
 | 7 | Themes, Template Hierarchy & FSE | 🟡 Partial | Basic loader, child themes, Customizer, Menus, Widgets, File Editor; missing full 14-type template hierarchy, `theme.json`, Site Editor/FSE, Global Styles, Font Library, live theme preview, built-in widgets, nested menus, theme footer/sidebar rendering. |
-| 8 | Plugin System, MU-Plugins & Drop-Ins | ❌ Missing | No `plugins/`, activation lifecycle, plugin zip installer, Plugin File Editor, `mu-plugins/`, or drop-ins (`db.py`, `object-cache.py`, `advanced-cache.py`, `maintenance.py`). |
+| 8 | Plugin System, MU-Plugins & Drop-Ins | ✅ Core Done | `blocks/plugin_loader.py` (AST metadata, lifecycle hooks, `uninstall.py`, dependency guards, safe ZIP installer, `mu-plugins/`, `dropins/` discovery, Recovery Mode crash isolation + alert email), admin screens, Plugin File Editor, `DISALLOW_FILE_MODS`, and `/api/plugins` implemented (Phase 3.1, smoke tested). |
 | 9 | Admin Panel (`wp-admin`) & Settings | 🟡 Mostly Done | All 7 classic Settings screens (General, Writing, Reading, Discussion, Media, Permalinks, Privacy), declarative Settings API, static front page, and Enqueue API implemented (Phase 2.4, smoke tested); still missing Connectors, Updates, Screen Options, Help Tabs, `admin-ajax`, Command Palette, DataViews. |
 | 10 | Tools, Site Health, Import/Export & Privacy | 🟡 Stub | Tools page is static text; missing Site Health, WXR Import/Export, converters, GDPR Personal Data Export/Erase, maintenance mode. |
 | 11 | REST API (`/wp/v2/*` & Namespaces) | 🟡 Minimal | Only 5 endpoints (`/api/health`, `settings`, `posts`, `posts/<slug>`, `search`); missing ~30+ core endpoints, `PATCH` server verb, Application Passwords, `_embed`, `_fields`, batching, schemas. |
@@ -202,14 +202,14 @@
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Plugin Architecture & Discovery | `plugins/<slug>/plugin.py` with header metadata (`PLUGIN_NAME`, `VERSION`, `AUTHOR`, `DESCRIPTION`, `REQUIRES_PYSERVER`, `REQUIRES_PLUGINS`, `LICENSE`) | ❌ Missing | P1 | Create `blocks/plugin_loader.py` mirroring `theme_loader.py`, tracking active plugins in `py_options.active_plugins`. |
-| Plugin Admin Screens | Installed Plugins (All/Active/Inactive/Must-Use/Drop-ins tabs, search, bulk Activate/Deactivate/Delete), Add Plugin (`.zip` upload + optional directory search) | ❌ Missing | P1 | Routes `/py-admin/plugins.py`, `/py-admin/plugin-install.py`. |
-| Plugin Lifecycle Hooks | `register_activation_hook`, `register_deactivation_hook`, `register_uninstall_hook` (`uninstall.py`) | ❌ Missing | P1 | Safe table creation/cleanup on activate vs uninstall. |
-| Plugin File Editor | `/py-admin/plugin-editor.py` (gated by `DISALLOW_FILE_EDIT` & `edit_plugins` cap) | ❌ Missing | P2 | Reuse syntax-check logic from `theme_editor`. |
-| Must-Use Plugins (`mu-plugins/`) | Auto-loaded on every request, cannot be deactivated in admin UI | ❌ Missing | P2 | Helpful for deployment/security/SSO extensions. |
-| Drop-Ins | `db.py` (DB override), `object-cache.py` (Redis/Memcached), `advanced-cache.py` (page cache), `maintenance.py` (maintenance page), `fatal-error-handler.py` | ❌ Missing | P2 | Clean extension slots in bootstrap (`app.py`). |
-| Plugin Dependency Resolution & Safe Boot | `Requires Plugins` check; disable crashing plugin automatically on exception | ❌ Missing | P2 | Pairs with Recovery Mode (Domain 15). |
-| `DISALLOW_FILE_MODS` Flag | Disable zip uploads/installs/updates/file edits in immutable deployments | ❌ Missing | P2 | Currently only `DISALLOW_FILE_EDIT` exists. |
+| Plugin Architecture & Discovery | `plugins/<slug>/plugin.py` with header metadata (`PLUGIN_NAME`, `VERSION`, `AUTHOR`, `DESCRIPTION`, `REQUIRES_PYSERVER`, `REQUIRES_PLUGINS`, `LICENSE`) | ✅ Implemented | `blocks/plugin_loader.py` w/ safe AST metadata parsing (Phase 3.1, smoke tested). |
+| Plugin Admin Screens | Installed Plugins (All/Active/Inactive/Must-Use/Drop-ins tabs, search, bulk Activate/Deactivate/Delete), Add Plugin (`.zip` upload + optional directory search) | ✅ Implemented | `/py-admin/plugins.py` & `/py-admin/plugin-install.py` (Phase 3.1, smoke tested). |
+| Plugin Lifecycle Hooks | `register_activation_hook`, `register_deactivation_hook`, `register_uninstall_hook` (`uninstall.py`) | ✅ Implemented | Injected into plugin module globals + auto-runs `uninstall.py` on delete (Phase 3.1, smoke tested). |
+| Plugin File Editor | `/py-admin/plugin-editor.py` (gated by `DISALLOW_FILE_EDIT` & `edit_plugins` cap) | ✅ Implemented | Atomic writes, `ast.parse` check, traversal guard (Phase 3.1, smoke tested). |
+| Must-Use Plugins (`mu-plugins/`) | Auto-loaded on every request, cannot be deactivated in admin UI | ✅ Implemented | Auto-loaded via `load_mu_plugins()` & listed on Must-Use tab (Phase 3.1, smoke tested). |
+| Drop-Ins | `db.py` (DB override), `object-cache.py` (Redis/Memcached), `advanced-cache.py` (page cache), `maintenance.py` (maintenance page), `fatal-error-handler.py` | 🟡 Discovery Done | `discover_dropins()` recognizes all 5 slots & displays them in admin UI (Phase 3.1, smoke tested). |
+| Plugin Dependency Resolution & Safe Boot | `Requires Plugins` check; disable crashing plugin automatically on exception | ✅ Implemented | Bidirectional `REQUIRES_PLUGINS` check + Recovery Mode auto-pause & email (Phase 3.1, smoke tested). |
+| `DISALLOW_FILE_MODS` Flag | Disable zip uploads/installs/updates/file edits in immutable deployments | ✅ Implemented | Added in `core/config.py` and enforced in `modules/admin/plugins.py` (Phase 3.1, smoke tested). |
 
 ---
 

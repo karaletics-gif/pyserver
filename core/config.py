@@ -46,8 +46,10 @@ if not UPLOAD_DIR.is_absolute():
     UPLOAD_DIR = BASE_DIR / UPLOAD_DIR
 MAX_UPLOAD_MB = get_int("MAX_UPLOAD_MB", 10)
 MAX_THEME_ZIP_MB = get_int("MAX_THEME_ZIP_MB", 20)
-MAX_BODY_MB = get_int("MAX_BODY_MB", max(MAX_UPLOAD_MB, MAX_THEME_ZIP_MB) + 5)
+MAX_PLUGIN_ZIP_MB = get_int("MAX_PLUGIN_ZIP_MB", 20)
+MAX_BODY_MB = get_int("MAX_BODY_MB", max(MAX_UPLOAD_MB, MAX_THEME_ZIP_MB, MAX_PLUGIN_ZIP_MB) + 5)
 DISALLOW_FILE_EDIT = (get("DISALLOW_FILE_EDIT", "false") or "").lower() in ("1", "true", "yes")
+DISALLOW_FILE_MODS = (get("DISALLOW_FILE_MODS", "false") or "").lower() in ("1", "true", "yes")
 DEBUG = (get("DEBUG", "false") or "").lower() in ("1", "true", "yes")
 SECURE_COOKIES = (get("SECURE_COOKIES", "auto") or "auto").lower()
 STRICT_ANON_CSRF = (get("STRICT_ANON_CSRF", "false") or "").lower() in ("1", "true", "yes")
