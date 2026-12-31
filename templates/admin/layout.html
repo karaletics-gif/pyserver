@@ -30,7 +30,7 @@
   <ul>
     <?py for m in menu: ?>
     <li class="<?py if m['active']: ?>active<?py end ?>">
-      <a href="<?= m['url'] ?>"><span class="ico"><?= m['icon'] ?></span><span class="label"><?= m['label'] ?></span></a>
+      <a href="<?= m['url'] ?>"><span class="ico"><?py if m.get('icon_svg'): ?><?=! m['icon_svg'] ?><?py else: ?><?= m['icon'] ?><?py end ?></span><span class="label"><?= m['label'] ?></span></a>
       <?py if m['children']: ?>
       <div class="submenu">
         <?py for c in m['children']: ?><a href="<?= c['url'] ?>"<?py if c['active']: ?> class="current"<?py end ?>><?= c['label'] ?></a><?py end ?>

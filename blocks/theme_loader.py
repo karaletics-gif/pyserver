@@ -399,6 +399,8 @@ class ThemeLoader:
         theme._load_metadata()
         if parent is not None:
             parent._load_metadata()
+            self._load_theme_patterns(parent)
+        self._load_theme_patterns(theme)
         self._apply_core()
 
         self._active = theme
@@ -406,6 +408,15 @@ class ThemeLoader:
 
         print(f"  🎨  Theme activated: {theme.name!r} (v{theme.version})")
         return theme
+
+    def _load_theme_patterns(self, theme: Theme) -> None:
+        if not os.path.isdir(os.path.join(theme.path, "patterns")):
+            return
+        try:
+            from blocks.registry import load_theme_patterns
+        except ImportError:
+            return
+        load_theme_patterns(theme.path)
 
     def _load_parent(self, theme: Theme) -> Theme | None:
         if not theme.is_child:

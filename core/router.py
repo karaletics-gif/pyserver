@@ -18,6 +18,7 @@ class Router:
     def __init__(self):
         # Each entry: (pattern, param_names, allowed_methods, handler)
         self._routes: list[tuple] = []
+        self._route_specs: list[tuple[str, list[str]]] = []
         self._fallback = None
 
     def set_fallback(self, fn: Callable) -> None:
@@ -31,6 +32,7 @@ class Router:
 
         def decorator(fn: Callable):
             self._routes.append((compiled, [], allowed, fn))
+            self._route_specs.append((raw_pattern, allowed))
             return fn
 
         return decorator
@@ -44,6 +46,7 @@ class Router:
         def decorator(fn: Callable):
             pattern, names = self._compile(path)
             self._routes.append((pattern, names, allowed, fn))
+            self._route_specs.append((path, allowed))
             return fn
 
         return decorator

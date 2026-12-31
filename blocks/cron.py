@@ -5,7 +5,9 @@ Stores scheduled single and recurring events in DB option "cron", guards
 concurrent runs with a process lock + DB "doing_cron" lease, and registers
 default core jobs:
   - cron.publish_scheduled  (minutely) -> publish_due_scheduled_posts()
+  - cron.publish_changesets (minutely) -> publish_due_changesets()
   - cron.purge_trash        (daily)    -> permanently deletes trash older than 30 days
+  - cron.purge_transients   (daily)    -> purges expired transient entries
 """
 
 from __future__ import annotations
@@ -252,6 +254,13 @@ def _job_purge_trash() -> None:
         log.info(f"cron purged {purged} trashed item(s) older than {_TRASH_RETENTION_DAYS} days")
 
 
+def _job_publish_changesets() -> None:
+    from modules.admin.customizer import publish_due_changesets
+    published = publish_due_changesets()
+    if published:
+        log.info(f"cron published {len(published)} scheduled changeset(s)")
+
+
 def _job_purge_transients() -> None:
     from blocks.cache import purge_expired_transients
     purged = purge_expired_transients()
@@ -260,6 +269,7 @@ def _job_purge_transients() -> None:
 
 
 hooks.add_hook("cron.publish_scheduled", _job_publish_scheduled)
+hooks.add_hook("cron.publish_changesets", _job_publish_changesets)
 hooks.add_hook("cron.purge_trash", _job_purge_trash)
 hooks.add_hook("cron.purge_transients", _job_purge_transients)
 
@@ -269,6 +279,8 @@ def ensure_default_events() -> None:
     now_ts = int(time.time())
     if next_scheduled("cron.publish_scheduled") is None:
         schedule_event(now_ts + 60, "minutely", "cron.publish_scheduled")
+    if next_scheduled("cron.publish_changesets") is None:
+        schedule_event(now_ts + 60, "minutely", "cron.publish_changesets")
     if next_scheduled("cron.purge_trash") is None:
         schedule_event(now_ts + 86400, "daily", "cron.purge_trash")
     if next_scheduled("cron.purge_transients") is None:

@@ -166,3 +166,23 @@ class HTMLTagProcessor:
             cursor = end
         out.append(self._html[cursor:])
         return "".join(out)
+
+
+def find_tag_close(html: str, tag_name: str, *, last: bool = False) -> int:
+    """
+    Return the start index of the closing `</tag_name>` outside HTML comments,
+    `<script>`, and `<style>` blocks, or -1 if not found.
+    """
+    if not html or not tag_name:
+        return -1
+    pattern = re.compile(
+        rf"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|</({re.escape(tag_name)})\s*>",
+        re.DOTALL | re.IGNORECASE,
+    )
+    found = -1
+    for m in pattern.finditer(html):
+        if m.group(2):
+            if not last:
+                return m.start()
+            found = m.start()
+    return found

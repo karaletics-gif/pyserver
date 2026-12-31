@@ -77,6 +77,7 @@ def _context_filter(ctx: dict) -> dict:
 
 def _html_filter(output: str) -> str:
     from blocks.global_styles import generate_global_styles_css
+    from blocks.html_processor import find_tag_close
     gs_css = generate_global_styles_css()
     css = customizer.build_css()
     tag = (
@@ -85,12 +86,11 @@ def _html_filter(output: str) -> str:
         + (f'<style id="py-customizer">{css}</style>' if css else "")
     )
     if tag:
-        lowered = output.lower()
-        head_end = lowered.find("</head>")
+        head_end = find_tag_close(output, "head")
         output = output[:head_end] + tag + output[head_end:] if head_end != -1 else tag + output
     footer = _widget_html("footer", _json_setting("widgets", {}).get("footer", []))
     if footer and 'data-py-widget-area="footer"' not in output:
-        body_end = output.lower().rfind("</body>")
+        body_end = find_tag_close(output, "body", last=True)
         output = output[:body_end] + footer + output[body_end:] if body_end != -1 else output + footer
     return output
 

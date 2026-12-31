@@ -166,17 +166,38 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
             "/wp/v2/search": {"methods": ["GET"]},
             "/wp/v2/batch/v1": {"methods": ["POST"]},
         }
+        namespaces = ["wp/v2", "pyserver/v1"]
+        for spec_path, spec_methods in getattr(router, "_route_specs", []):
+            if "<path:" in spec_path or spec_path in ("/wp-json", "/wp-json/"):
+                continue
+            if spec_path.startswith("/api/"):
+                key = "/wp/v2/" + spec_path[len("/api/"):]
+            elif spec_path.startswith("/wp-json/"):
+                key = spec_path[len("/wp-json"):]
+                parts = [p for p in key.split("/") if p]
+                if len(parts) >= 2 and parts[1].startswith("v") and parts[1][1:].isdigit():
+                    ns = f"{parts[0]}/{parts[1]}"
+                    if ns not in namespaces:
+                        namespaces.append(ns)
+            else:
+                continue
+            existing = routes_info.get(key)
+            merged = list(existing["methods"]) if existing else []
+            for m in spec_methods:
+                if m not in merged:
+                    merged.append(m)
+            routes_info[key] = {"methods": merged}
         return Response.json({
             "name": Setting.get_value("site_name", "PyServer"),
             "description": Setting.get_value("site_tagline", ""),
             "url": base,
             "home": base,
-            "namespaces": ["wp/v2", "pyserver/v1"],
+            "namespaces": namespaces,
             "authentication": {
                 "application-passwords": {"endpoints": {"authorization": f"{base}/py-admin/profile.py"}},
                 "session-token": {"header": "X-Session-Token"},
             },
-            "routes": routes_info,
+            "routes": dict(sorted(routes_info.items())),
         })
 
     router.get("/wp-json")(_discovery)

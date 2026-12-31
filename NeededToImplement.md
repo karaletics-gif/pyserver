@@ -23,21 +23,21 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **50** |
+| **Completed** (§1) | **55** |
 | **Completed with Limitations** (§2) | **26** |
-| **Partially Implemented** (§3) | **9** |
-| **Pending** (§3) | **5** |
+| **Partially Implemented** (§3) | **5** |
+| **Pending** (§3) | **4** |
 | **Needs Verification** (§3) | **3** |
 | **Future Scope** (§4) | **18** |
 | **Total Audited** | **111** |
 
-*(Section 3 holds **17** active non-future items: 9 Partially Implemented + 5 Pending + 3 Needs Verification.)*
+*(Section 3 holds **12** active non-future items: 5 Partially Implemented + 4 Pending + 3 Needs Verification.)*
 
 ---
 
 ## Section 1: Completed Functionality
 
-*(50 features — implemented, integrated, and verified via the 37-suite test runner.)*
+*(55 features — implemented, integrated, and verified via the 38-suite test runner.)*
 
 ### Core CMS, HTTP & Infrastructure (12)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
@@ -92,12 +92,17 @@
 42. **Block Bindings API** — `core/post-meta` (non-`_`) and `core/site-option` allowlist wired into `blocks/registry.py::render_block()` ([blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase4_modern_apis.py`).
 43. **CORS Middleware & `/api/batch/v1`** — `APICORSMiddleware` (`CORS_ORIGINS`, `OPTIONS` `204`), 25 sub-request cap, path/recursion guards ([modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase3_rest_v2.py`).
 44. **Link Manager (`py_links`) & Disabled-by-Default XML-RPC** — `/py-admin/link-manager.py`, `/api/links`, `/xmlrpc.php` (`ENABLE_XMLRPC=false` → `403`, XXE-guarded when enabled) ([modules/admin/network_links.py](modules/admin/network_links.py), [modules/api/xmlrpc.py](modules/api/xmlrpc.py)).
-45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (37 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (38 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
 46. **Per-Request `autoload` Options Preload** — `AuthMiddleware.dispatch()` warms `Setting.preload_autoload()` once per request to avoid N+1 `py_options` reads and clears cache on DB switch ([cms/middleware.py](cms/middleware.py), [database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 47. **Versioned DB Migrations (`db_version`)** — `CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, idempotent skip on reboot, and core lookup indexes (`idx_py_posts_status_type`, `idx_py_comments_post_app`, `idx_py_options_autoload`) ([database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 48. **Rotating JSON-Lines Logger & Optional JSON Stdout** — Thread-safe `RotatingFileHandler` (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) + `LOG_FORMAT=json` stdout mode ([blocks/logger.py](blocks/logger.py), `tests/smoke_phase6_runtime.py`).
 49. **Full Theme Hook Isolation on Switch** — `ThemeLoader._execute_functions()` tracks all newly registered hooks/filters (including non-`theme.*`) and `switch()` removes/restores them cleanly ([blocks/theme_loader.py](blocks/theme_loader.py), `tests/smoke_phase6_runtime.py`).
 50. **Atomic `theme_editor` Writes** — Writes via temp file + `os.replace()` with cleanup on error, preventing truncated active theme files ([modules/admin/appearance.py](modules/admin/appearance.py), `tests/smoke_phase6_runtime.py`).
+51. **Cron Wiring for Scheduled Changesets** — `cron.publish_changesets` registered in `blocks/cron.py` and scheduled minutely via `ensure_default_events()` to call `publish_due_changesets()` ([blocks/cron.py](blocks/cron.py), `tests/smoke_phase6_wiring.py`).
+52. **Safe Tag-Aware HTML Injection (`find_tag_close`)** — `appearance._html_filter` skips HTML comments, `<script>`, and `<style>` blocks when locating `</head>`/`</body>` ([blocks/html_processor.py](blocks/html_processor.py), [modules/admin/appearance.py](modules/admin/appearance.py), `tests/smoke_phase6_wiring.py`).
+53. **Accessible Admin Sidebar SVG Icons** — `build_menu()` resolves inline `aria-hidden="true"` SVGs from `blocks/icons.py` rendered in [templates/admin/layout.html](templates/admin/layout.html) with Unicode fallback ([modules/admin/menu.py](modules/admin/menu.py), [static/admin/admin.css](static/admin/admin.css), `tests/smoke_phase6_wiring.py`).
+54. **Interactivity API & Import Map Core Filters** — `render_import_map()`, `render_interactivity_state()`, and `process_interactivity_directives()` registered via `loader.add_core_filter()` in `app.py` so they survive `ThemeLoader.switch()` ([app.py](app.py), [blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase6_wiring.py`).
+55. **Dynamic `/wp-json/` Discovery Index** — `Router._route_specs` feeds `_discovery()` so Phase 4 and direct `/wp-json/*` routes & namespaces stay automatically advertised ([core/router.py](core/router.py), [modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase6_wiring.py`).
 
 ---
 
@@ -115,15 +120,15 @@
 | 6 | **Search (FTS5 / `LIKE`)** | SQLite FTS5 (`bm25` + auto-sync triggers + sanitizer) + `LIKE` fallback across posts & pages | No MySQL `FULLTEXT` index; does not index taxonomy term names in FTS5 | SQLite FTS5 is unavailable on MySQL | Low–Medium on MySQL | Add MySQL `FULLTEXT` migration in Phase 10 |
 | 7 | **WXR 1.2 Export & Import** | Exports/imports posts, pages, authors, categories, tags, `postmeta`; XXE-guarded | No media attachment download during import; no RSS/Markdown/CSV importers | Deliberate minimal WXR scope + SSRF caution | Low | Optional WXR attachment fetch & CSV importer |
 | 8 | **GDPR Personal Data Export** | Immediate JSON export (omits `_application_passwords`) + `privacy.export_personal_data` filter | No `user_request` email-confirmation queue or ZIP/HTML bundle | Immediate admin export implemented first | Low | Add email confirmation workflow only if legally required |
-| 9 | **REST API `/wp-json/` Discovery & Proxy** | `/wp-json/`, `/wp/v2/*` proxy, `X-WP-Total`/`X-WP-TotalPages`, `?_fields=`, full core CRUD | `_discovery()` does not list Phase 4 routes (`/blocks`, `/templates`, `/global-styles`, `/font-families`, `/abilities`, `/connectors`, `/icons`, `/commands`, `/notes`) | Discovery dict wasn't updated in Phases 4.1–4.4 | Low (endpoints still work) | Update `_discovery()` dynamically from `router._routes` |
+| 9 | **REST API `/wp-json/` Discovery & Proxy** | `/wp-json/` dynamically lists all `/wp/v2/*` & `/wp-json/*` routes/namespaces (Phase 6.3), `X-WP-Total`/`X-WP-TotalPages`, `?_fields=`, full core CRUD | Direct `/api/*` routes lack `X-WP-Total` (#10); discovery omits full WP JSON-Schema `args` metadata | Minimal discovery payload design | Low | Optional full schema args in future |
 | 10 | **REST API `X-WP-Total` Headers** | Emitted on `/wp-json/wp/v2/*` proxy responses | Direct `/api/*` routes do not emit `X-WP-Total`/`X-WP-TotalPages` headers | Decoration lives in `wp_v2.py` proxy wrapper | Low | Optional if clients call `/api/*` directly |
-| 11 | **Customizer Changesets** | `draft`/`future`/`published`/`discard`, `?changeset_uuid=` preview, `publish_due_changesets()` | `publish_due_changesets()` is not registered in `blocks/cron.py` | Cron hook registration was omitted | Medium (scheduled changesets won't auto-publish) | Register `cron.publish_changesets` in `blocks/cron.py` |
+| 11 | **Customizer Changesets** | `draft`/`future`/`published`/`discard`, `?changeset_uuid=` preview, `cron.publish_changesets` auto-publishes due changesets (Phase 6.3) | Non-CSS changes still reload preview iframe (no selective refresh JS) | Selective refresh deferred to Future Scope | Low | Optional selective refresh JS (§4) |
 | 12 | **Customizer Live Preview** | Live CSS updates + draft changeset iframe reload | `customize.js` does not live-update title/tagline/logo/copyright/menus without reload | No selective-refresh JS endpoints | Low (UX) | Future Scope (§4) |
 | 13 | **Navigation Menus** | Nested `id`/`parent`/`order`, cycle guard, `<ul class="sub-menu">`, Quick Add picker | Hard-capped at `MAX_ITEMS = 100`; only `primary`/`footer` locations; no CSS class/target/rel fields | Fixed `_indexed()` loop cap | Low | Optional dynamic `register_nav_menus()` |
 | 14 | **Bundled Theme Templates** | `default` & `minimal` ship `index.html`, `editor.html`, `search.html`, `theme.py` | No separate `single.html`, `page.html`, `archive.html`, `404.html`; editor templates lack `theme_footer` (and `default/editor.html` lacks `theme_head`) | Single-file theme design | Low–Medium | Split dedicated templates in Phase 9 |
 | 15 | **Autosaves** | Per-user `save_autosave`/`get_latest_autosave`, REST & POST endpoints, isolated from revisions | No client-side periodic AJAX timer / "Restore autosave" banner | Backend API built without JS timer | Low | Add JS timer in Phase 8 |
 | 16 | **Admin Posts List & Editor Controls** | Status tabs, Category/Author filter, Quick Edit, bulk actions, lifecycle fields | Loads all rows of type in memory before paginating; no Month/Year filter, column sort, author dropdown, or revision cap | In-memory Python list filtering | Medium on large sites | Move filtering/pagination to SQL + add revision cap |
-| 17 | **Block Grammar & Pure-Python Registry** | `parse_blocks`/`serialize_blocks`, 23 core blocks, synced `core/block` w/ cycle guard, `/api/blocks` | `load_theme_patterns()` is never called automatically on theme activation | Not hooked into `ThemeLoader.activate()` | Low | Call `load_theme_patterns()` in `ThemeLoader`/startup |
+| 17 | **Block Grammar & Pure-Python Registry** | `parse_blocks`/`serialize_blocks`, 23 core blocks, synced `core/block` w/ cycle guard, `/api/blocks`, auto `load_theme_patterns()` on theme activation (Phase 6.3) | No visual drag/drop JS block editor canvas yet | Visual JS canvas deferred to Phase 8 | Low–Medium | Visual block editor in Phase 8 |
 | 18 | **Site Editor / Global Styles (`theme.json`)** | `DEFAULT_THEME_JSON` v3, `styles/*.json`, `wp_global_styles` + revisions, `#py-global-styles` CSS | **`wp_template`/`wp_template_part` DB rows are not rendered on public routes**; no "Apply Variation" UI button | Frontend still renders theme `.html` files | Medium (Site Editor edits don't affect public HTML templates) | Wire optional FSE template renderer in Phase 8 |
 | 19 | **Font Library** | Safe atomic `.woff2`/`.woff`/`.ttf`/`.otf` upload (5 MB), URL registration, `@font-face` CSS | No remote Google Fonts browser or font deletion cleanup of disk file | Offline-safe design | Low | Add disk file cleanup on delete + optional catalog |
 | 20 | **CLI (`pywp.py`)** | `core`, `option`, `post`, `user`, `cache`, `cron`, `maintenance`, `search-replace`, `db`, `export` (`--json`) | `db backup/restore` is SQLite-only; lacks `plugin`, `theme`, `term`, `rewrite`, `import` subcommands | Stdlib scope | Low–Medium | Expand subcommands + `mysqldump` wrapper in Phase 6 |
@@ -138,7 +143,7 @@
 
 ## Section 3: Pending Implementation
 
-*(17 genuinely incomplete items: 9 Partially Implemented + 5 Pending + 3 Needs Verification.)*
+*(12 genuinely incomplete items: 5 Partially Implemented + 4 Pending + 3 Needs Verification.)*
 
 | Feature | Current Status | Priority | Dependencies | Current Implementation | Missing Work | Acceptance Criteria | Testing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -146,10 +151,6 @@
 | **Live MySQL/MariaDB CI Matrix** | Needs Verification | P1 | `.github/workflows/ci.yml` | `mysql:8.0` service job + `scripts/verify_mysql.py` added in Phase 6.1 | Inspect first live GitHub Actions `mysql` job execution | CI `mysql` job passes green on GitHub Actions | GitHub Actions workflow run |
 | **TOTP 2FA Profile UI & Login Input** | Partially Implemented | P1 | `modules/auth/two_factor.py` | Backend TOTP + backup codes + `auth.login.allowed` hook work | Add enable/disable/regenerate-backup-codes UI on `/py-admin/profile.py` and optional `totp_code` field on `templates/login.html` & `templates/py-login.html` | User can enroll, view URI/backup codes once, log in with TOTP, and disable via browser | End-to-end smoke test through `/py-admin/profile.py` & `/login` |
 | **WP 6.8+ `bcrypt` (`$wp$2y$`) Verification** | Needs Verification | P2 | `modules/auth/passwords.py` | `_verify_wp_bcrypt()` written; skips gracefully when `bcrypt` missing | Install `bcrypt` in an optional extra (`requirements-bcrypt.txt`) and run vector tests against real `$wp$2y$` hashes | Real WP 6.8+ `$wp$2y$` hash verifies and upgrades to PBKDF2 | Unit test with real `bcrypt` installed |
-| **Runtime Wiring: Interactivity API & Import Maps** | Partially Implemented | P2 | `blocks/interactivity.py`, `app.py` | Helpers exist and pass isolated smoke tests | Call `process_interactivity_directives()`, `render_import_map()`, and `render_interactivity_state()` in `theme_render()` / `theme.head`/`theme.footer` | Enqueued script module & `data-wp-*` directives hydrate automatically on public pages | HTTP smoke test on public route |
-| **Runtime Wiring: `HTMLTagProcessor` in Appearance Filter** | Partially Implemented | P2 | `blocks/html_processor.py`, `modules/admin/appearance.py` | `appearance.py::_html_filter` still uses string `find("</head>")`/`rfind("</body>")` | Use safe tag-aware insertion / avoid matching inside `<script>` or comments | Comments containing `</head>` do not break head injection | Unit test with fake `</head>` in HTML comment |
-| **Runtime Wiring: SVG Icons in Admin Sidebar** | Partially Implemented | P2 | `blocks/icons.py`, `modules/admin/menu.py` | 12 SVGs registered & served at `/api/icons` | Render `get_icon_svg()` in `modules/admin/menu.py` / `templates/admin/layout.html` instead of raw Unicode symbols | Sidebar displays crisp `aria-hidden="true"` SVGs matching section keys | Admin HTML smoke test |
-| **Cron Wiring for Scheduled Changesets** | Partially Implemented | P2 | `modules/admin/customizer.py`, `blocks/cron.py` | `publish_due_changesets()` exists and works in tests | Register `cron.publish_changesets` hook & recurring event in `ensure_default_events()` | Due `future` changeset auto-publishes when `/py-cron.py` executes | Cron + changeset smoke test |
 | **i18n UI Wrapping & Locale Selector** | Partially Implemented | P2 | `blocks/i18n.py`, `modules/admin/settings.py` | `html_lang()`/`text_direction()` wired; `es_ES`/`ar` starter catalogs exist | Add `locale` dropdown to General Settings & Profile; wrap core admin nav/headings in `__(...)` | Switching `locale=es_ES` visibly translates admin sidebar/headings | Admin HTTP smoke test |
 | **Editorial Notes Sidebar UI** | Partially Implemented | P2 | `blocks/notes.py`, `templates/admin/post_edit.html` | Full REST API at `/api/posts/<id>/notes` | Add collaborative Notes panel (list/add/resolve/react) to admin & theme editors | Editors create, react to, and resolve notes from the editor screen | Editor UI smoke test |
 | **Multisite Runtime Middleware & Per-Site Table Prefixing** | Partially Implemented | P2 (P4 if unused) | `cms/multisite.py`, `database/orm.py` | 5 global tables, `resolve_site()`, `switch_site()`, signups, `/py-admin/network/sites.py` | Wire `resolve_site()` middleware when `MULTISITE=true`, add dedicated `super_admin` cap, and isolate tables by `blog_id` prefix if full multi-tenancy is required | Two sites under one process read/write separate post/option sets | Multi-site isolation smoke test |
@@ -158,7 +159,6 @@
 | **Dashboard Widgets API & Screen Options / Help Tabs** | Partially Implemented | P2 | `templates/admin/index.html`, `modules/admin/routes.py` | Dashboard cards hardcoded; no per-user screen prefs | Add `register_dashboard_widget()` + collapsible cards; persist Screen Options (per-page, columns) in `py_usermeta` | Plugin registers custom widget and user hides/shows columns across reload | Admin smoke test |
 | **`admin-ajax` / `admin-post` Standard Endpoints** | Pending | P2 | `modules/admin/routes.py` | Plugins must register manual routes | Add `/py-admin/admin-ajax.py` (`action` hook w/ auth & `nopriv` + nonce) & `admin-post.py` | Plugin registers AJAX action via hook and receives JSON response | Hooked AJAX smoke test |
 | **Revision Cap (`WP_POST_REVISIONS`) & Month/Author Editor Polish** | Pending | P2 | `cms/content/service.py`, `templates/admin/post_edit.html` | Unlimited revisions; no author dropdown or Month/Year list filter | Enforce configurable `MAX_POST_REVISIONS`; add author dropdown + Month/Year filter; move `edit_list` filtering to SQL | Saving beyond cap prunes oldest revisions; filters work via SQL | Content lifecycle test |
-| **Discovery Index Completion (`/wp-json/`)** | Pending | P2 | `modules/api/wp_v2.py` | Lists only Phase 3.2 routes | Dynamically include Phase 4 routes (`/blocks`, `/templates`, `/global-styles`, `/font-families`, `/icons`, `/commands`, `/notes`, `/wp-abilities/v1/*`, `/connectors`) | `GET /wp-json/` accurately lists all active REST routes | REST discovery assertion test |
 
 ---
 

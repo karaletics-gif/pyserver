@@ -92,6 +92,27 @@ from cookie.enqueue import assets as _assets
 hooks.add_filter("theme.head", lambda h: h + ("\n" + _assets.render_head() if _assets.render_head() else ""), priority=50)
 hooks.add_filter("theme.footer", lambda h: h + ("\n" + _assets.render_footer() if _assets.render_footer() else ""), priority=50)
 
+from blocks.interactivity import (
+    process_interactivity_directives as _process_interactivity_directives,
+    render_import_map as _render_import_map,
+    render_interactivity_state as _render_interactivity_state,
+)
+
+
+def _interactivity_head(h: str) -> str:
+    imap = _render_import_map()
+    return h + ("\n" + imap if imap else "")
+
+
+def _interactivity_footer(h: str) -> str:
+    state = _render_interactivity_state()
+    return h + ("\n" + state if state else "")
+
+
+loader.add_core_filter("theme.head", _interactivity_head, priority=60)
+loader.add_core_filter("theme.footer", _interactivity_footer, priority=60)
+loader.add_core_filter("theme.html", _process_interactivity_directives, priority=110)
+
 # Admin/auth pages use internal templates (not themed)
 _admin_tpl = TemplateEngine(
     base_dir=os.path.join(os.path.dirname(__file__), "templates")

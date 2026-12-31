@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
+from blocks.icons import get_icon_svg
 from cookie.hooks import hooks
 from cms.content.post_types import get_post_types
 from modules.auth.permissions import can
@@ -150,6 +151,8 @@ def build_menu(request, section: str, sub: str) -> list[dict]:
             continue
         item["children"] = hooks.apply_filters("admin.submenu", item.get("children", []), item["key"], request)
         item["active"] = item["key"] == section or (_path(item["url"]) == request.path and "?" not in item["url"])
+        if not item.get("icon_svg"):
+            item["icon_svg"] = get_icon_svg(item["key"], size=16) or get_icon_svg(item.get("icon", ""), size=16)
         for child in item["children"]:
             child["active"] = item["active"] and (child.get("key") == sub)
         visible.append(item)
