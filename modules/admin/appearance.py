@@ -76,8 +76,14 @@ def _context_filter(ctx: dict) -> dict:
 
 
 def _html_filter(output: str) -> str:
+    from blocks.global_styles import generate_global_styles_css
+    gs_css = generate_global_styles_css()
     css = customizer.build_css()
-    tag = customizer.head_html() + (f'<style id="py-customizer">{css}</style>' if css else "")
+    tag = (
+        customizer.head_html()
+        + (f'<style id="py-global-styles">{gs_css}</style>' if gs_css else "")
+        + (f'<style id="py-customizer">{css}</style>' if css else "")
+    )
     if tag:
         lowered = output.lower()
         head_end = lowered.find("</head>")
@@ -103,11 +109,15 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
         except ThemeError:
             return True
 
+    from modules.admin.site_editor import register_site_editor_routes
+    register_site_editor_routes(router, page, flash_redirect, loader)
+
     @hooks.filter("admin.submenu")
     def appearance_submenu(children, parent_key, request):
         if parent_key != "appearance":
             return children
         entries = [("themes", "Themes", admin_url("themes"), None),
+                   ("site-editor", "Site Editor", "/py-admin/site-editor.py", None),
                    ("patterns", "Patterns", admin_url("edit", post_type="pattern"), None),
                    ("customize", "Customize", admin_url("customize"), "customize"),
                    ("widgets", "Widgets", admin_url("widgets"), "widgets"),

@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 31/31 Suites Passing)
+## Test Suite Status (All Green — 32/32 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -38,6 +38,17 @@
 | **Phase 3.5 Customizer, Menus, Widgets & Preview Smoke** | **`python tests/smoke_phase3_appearance.py`** | **PASS (`0`)** |
 | **Phase 3.6 CLI, i18n/RTL, 2FA, Audit Log, CSP & A11y Smoke** | **`python tests/smoke_phase3_ops_i18n_sec.py`** | **PASS (`0`)** |
 | **Phase 4.1 Block Grammar, Registry & Patterns Smoke** | **`python tests/smoke_phase4_blocks.py`** | **PASS (`0`)** |
+| **Phase 4.2 `theme.json`, Global Styles, FSE & Font Library Smoke** | **`python tests/smoke_phase4_fse_fonts.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 4.2 — `theme.json`, Global Styles, Site Editor / FSE & Font Library)
+
+- [x] `theme.json` Design Tokens & Style Variations (`blocks/global_styles.py`): version-3 `DEFAULT_THEME_JSON` (palette, fontSizes, fontFamilies, spacingSizes, layout widths, breakpoints, native form elements), `load_theme_json()` deep-merge, and `styles/*.json` variation discovery — smoke tested
+- [x] Global Styles & Revisions (`blocks/global_styles.py`, `modules/admin/appearance.py`): `wp_global_styles` CPT storage with `PostRevision` snapshots (`get_global_styles_revisions()`), CSS custom property compiler (`--wp--preset--*`, `--wp--style--global--*`, `input`/`button` styles) injected automatically as `<style id="py-global-styles">` — smoke tested
+- [x] FSE Templates & Template Parts (`blocks/global_styles.py`, `modules/admin/site_editor.py`, `templates/admin/site_editor.html`): `wp_template` & `wp_template_part` CRUD (starter defaults + DB overrides + `_area` meta + revisions) and tabbed `/py-admin/site-editor.py` linked under **Appearance → Site Editor** — smoke tested
+- [x] Font Library (`blocks/global_styles.py`, `modules/admin/site_editor.py`): `wp_font_family` CPT storage, safe atomic `.woff2`/`.woff`/`.ttf`/`.otf` upload (5 MB cap, extension allowlist) into `uploads/fonts/`, and `@font-face` CSS injection — smoke tested
+- [x] FSE & Font REST Endpoints (`modules/api/wp_v2.py`): `/api/templates`, `/api/template-parts`, `/api/global-styles`, `/api/global-styles/revisions`, and `/api/font-families` (all proxied under `/wp-json/wp/v2/*`) — smoke tested
 
 ---
 
@@ -301,7 +312,7 @@
 
 ### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs
 17. [x] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns** — completed in Phase 4.1 (`blocks/registry.py`, 23 core blocks, `core/block` synced patterns w/ cycle guard, `/wp-json/wp/v2/blocks` + `/block-types` + `/block-patterns/*`; visual JS block canvas editor optional later)
-18. [ ] **`theme.json`, Global Styles (responsive + form styling), Site Editor/FSE, Font Library**
+18. [x] **`theme.json`, Global Styles (w/ revisions & form styling), Site Editor/FSE, Font Library** — completed in Phase 4.2 (`blocks/global_styles.py`, `/py-admin/site-editor.py`, `/wp-json/wp/v2/{templates,template-parts,global-styles,font-families}`)
 19. [ ] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, DataViews/DataForm, Entity Fields/Actions API, Command Palette, SVG Icon API, Notes, `/random/`**
 20. [ ] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)**
 

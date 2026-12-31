@@ -456,6 +456,132 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
         p.save()
         return Response.json({"data": _pattern_to_dict(p)})
 
+    # ── FSE Templates, Template Parts, Global Styles & Font Library ──────────
+
+    def _fse_collection(request: Request, kind: str) -> Response:
+        from blocks.global_styles import list_fse_items, save_fse_item
+        if request.method == "GET":
+            items = list_fse_items(kind)
+            return Response.json({"data": items, "total": len(items)})
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        raw = request.json
+        if not isinstance(raw, dict) or not str(raw.get("slug") or raw.get("title") or "").strip():
+            return _json_err("slug or title is required.", "VALIDATION_ERROR", 400)
+        item = save_fse_item(
+            kind,
+            str(raw.get("slug") or ""),
+            str(raw.get("title") or ""),
+            str(raw.get("content") or ""),
+            user_id=request.user.id,
+            area=str(raw.get("area") or ""),
+        )
+        return Response.json({"data": item}, status=201)
+
+    def _fse_detail(request: Request, kind: str, ident: str) -> Response:
+        from blocks.global_styles import delete_fse_item, get_fse_item, save_fse_item
+        if request.method == "GET":
+            item = get_fse_item(kind, ident)
+            return Response.json({"data": item}) if item else _json_err("Not found.", "NOT_FOUND", 404)
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        if request.method == "DELETE":
+            ok = delete_fse_item(kind, ident)
+            return Response.json({"deleted": True}) if ok else _json_err("Not found.", "NOT_FOUND", 404)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        existing = get_fse_item(kind, ident) or {"slug": ident, "title": ident.title(), "content": "", "area": ""}
+        item = save_fse_item(
+            kind,
+            existing["slug"],
+            str(raw.get("title", existing["title"])),
+            str(raw.get("content", existing["content"])),
+            user_id=request.user.id,
+            area=str(raw.get("area", existing.get("area", ""))),
+        )
+        return Response.json({"data": item})
+
+    @router.route("/api/templates", methods=["GET", "POST"])
+    def api_templates(request: Request) -> Response:
+        return _fse_collection(request, "wp_template")
+
+    @router.route("/api/templates/<ident>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_template_detail(request: Request, ident: str) -> Response:
+        return _fse_detail(request, "wp_template", ident)
+
+    @router.route("/api/template-parts", methods=["GET", "POST"])
+    def api_template_parts(request: Request) -> Response:
+        return _fse_collection(request, "wp_template_part")
+
+    @router.route("/api/template-parts/<ident>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_template_part_detail(request: Request, ident: str) -> Response:
+        return _fse_detail(request, "wp_template_part", ident)
+
+    @router.route("/api/global-styles", methods=["GET", "POST", "PUT", "PATCH"])
+    def api_global_styles(request: Request) -> Response:
+        from blocks.global_styles import generate_global_styles_css, get_global_styles, save_global_styles
+        tdir = loader.active.path if (loader and loader.active) else None
+        if request.method == "GET":
+            data = get_global_styles(tdir)
+            data["css"] = generate_global_styles_css(tdir)
+            return Response.json({"data": data})
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        return Response.json({"data": save_global_styles(raw, user_id=request.user.id)})
+
+    @router.get("/api/global-styles/revisions")
+    def api_global_styles_revisions(request: Request) -> Response:
+        from blocks.global_styles import get_global_styles_revisions
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        return Response.json({"data": get_global_styles_revisions()})
+
+    @router.route("/api/font-families", methods=["GET", "POST"])
+    def api_font_families(request: Request) -> Response:
+        from blocks.global_styles import list_font_families, register_font_family
+        if request.method == "GET":
+            return Response.json({"data": list_font_families()})
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        try:
+            fam = register_font_family(
+                str(raw.get("name") or ""),
+                list(raw.get("font_faces") or []),
+                user_id=request.user.id,
+            )
+            return Response.json({"data": fam}, status=201)
+        except ValueError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+    @router.route("/api/font-families/<font_id>", methods=["DELETE"])
+    def api_font_family_delete(request: Request, font_id: str) -> Response:
+        from blocks.global_styles import delete_font_family
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_settings"):
+            return _json_err("Requires manage_settings capability.", "FORBIDDEN", 403)
+        if not font_id.isdigit():
+            return _json_err("Invalid font ID.", "INVALID_PARAM", 400)
+        ok = delete_font_family(int(font_id))
+        return Response.json({"deleted": True}) if ok else _json_err("Not found.", "NOT_FOUND", 404)
+
     # ── Batch v1 endpoint ─────────────────────────────────────────────────────
 
     @router.get("/api/site-health")

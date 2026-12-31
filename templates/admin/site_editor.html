@@ -1,0 +1,85 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Site Editor (FSE)<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Site Editor</h1>
+<div class="tablenav" style="margin-bottom:16px">
+  <a class="button<?py if tab == 'templates': ?> button-primary<?py end ?>" href="/py-admin/site-editor.py?tab=templates">Templates</a>
+  <a class="button<?py if tab == 'parts': ?> button-primary<?py end ?>" href="/py-admin/site-editor.py?tab=parts">Template Parts</a>
+  <a class="button<?py if tab == 'styles': ?> button-primary<?py end ?>" href="/py-admin/site-editor.py?tab=styles">Global Styles (theme.json)</a>
+  <a class="button<?py if tab == 'fonts': ?> button-primary<?py end ?>" href="/py-admin/site-editor.py?tab=fonts">Font Library</a>
+</div>
+
+<?py if locals().get("error"): ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<?py if locals().get("ok_msg"): ?><div class="notice notice-success"><p><?= ok_msg ?></p></div><?py end ?>
+
+<?py if tab == "templates": ?>
+  <section class="card"><h2>Templates</h2><div class="inside">
+    <form method="POST" action="/py-admin/site-editor.py?tab=templates">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="save_template">
+      <div class="form-field"><label>Slug</label><input type="text" name="slug" placeholder="home or single" required></div>
+      <div class="form-field"><label>Title</label><input type="text" name="title" placeholder="Home Template"></div>
+      <div class="form-field"><label>Block Markup</label><textarea name="content" rows="5" placeholder="&lt;!-- wp:site-title /--&gt;"></textarea></div>
+      <button class="button button-primary" type="submit">Save Template</button>
+    </form>
+    <hr>
+    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Source</th><th>Rev</th></tr></thead><tbody>
+      <?py for t in templates: ?><tr><td><code><?= t['slug'] ?></code></td><td><?= t['title'] ?></td><td><?= t['source'] ?></td><td><?= t['revision'] ?></td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
+
+<?py elif tab == "parts": ?>
+  <section class="card"><h2>Template Parts</h2><div class="inside">
+    <form method="POST" action="/py-admin/site-editor.py?tab=parts">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="save_part">
+      <div class="form-field"><label>Slug</label><input type="text" name="slug" placeholder="header" required></div>
+      <div class="form-field"><label>Title</label><input type="text" name="title" placeholder="Header"></div>
+      <div class="form-field"><label>Area</label><select name="area"><option value="header">header</option><option value="footer">footer</option><option value="sidebar">sidebar</option></select></div>
+      <div class="form-field"><label>Block Markup</label><textarea name="content" rows="4"></textarea></div>
+      <button class="button button-primary" type="submit">Save Template Part</button>
+    </form>
+    <hr>
+    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Area</th><th>Source</th></tr></thead><tbody>
+      <?py for p in parts: ?><tr><td><code><?= p['slug'] ?></code></td><td><?= p['title'] ?></td><td><?= p.get('area', '') ?></td><td><?= p['source'] ?></td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
+
+<?py elif tab == "styles": ?>
+  <section class="card"><h2>Global Styles Overrides (JSON)</h2><div class="inside">
+    <form method="POST" action="/py-admin/site-editor.py?tab=styles">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="save_styles">
+      <textarea name="styles_json" rows="10" style="font-family:monospace"><?= styles_json ?></textarea>
+      <p><button class="button button-primary" type="submit">Save Global Styles</button></p>
+    </form>
+    <p class="muted">Revisions: <strong><?= len(revisions) ?></strong> · Style variations in active theme: <strong><?= len(variations) ?></strong></p>
+    <h3>Compiled CSS Tokens</h3>
+    <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px"><?= compiled_css ?></pre>
+  </div></section>
+
+<?py elif tab == "fonts": ?>
+  <section class="card"><h2>Font Library</h2><div class="inside">
+    <form method="POST" action="/py-admin/site-editor.py?tab=fonts" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="add_font">
+      <div class="form-field"><label>Family Name</label><input type="text" name="font_name" placeholder="Inter" required></div>
+      <div class="form-field"><label>Upload Font (.woff2/.woff/.ttf/.otf)</label><input type="file" name="font_file" accept=".woff2,.woff,.ttf,.otf"></div>
+      <div class="form-field"><label>Or Font URL</label><input type="text" name="font_url" placeholder="https://.../inter.woff2 or /py-content/uploads/fonts/inter.woff2"></div>
+      <div class="form-field"><label>Weight / Style</label><input type="text" name="font_weight" value="400" style="max-width:90px"> <input type="text" name="font_style" value="normal" style="max-width:110px"></div>
+      <button class="button button-primary" type="submit">Install Font</button>
+    </form>
+    <hr>
+    <table class="wp-list-table"><thead><tr><th>Family</th><th>Faces</th><th>Actions</th></tr></thead><tbody>
+      <?py for f in fonts: ?>
+      <tr>
+        <td><strong><?= f['name'] ?></strong></td>
+        <td><?= len(f['font_faces']) ?></td>
+        <td><form method="POST" action="/py-admin/site-editor.py?tab=fonts" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete_font"><input type="hidden" name="font_id" value="<?= f['id'] ?>"><button class="button-link-delete">Delete</button></form></td>
+      </tr>
+      <?py end ?>
+      <?py if not fonts: ?><tr><td colspan="3">No custom fonts installed yet.</td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
+<?py end ?>
+<?py endblock ?>
