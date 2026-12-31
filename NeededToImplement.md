@@ -23,23 +23,23 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **45** |
+| **Completed** (§1) | **47** |
 | **Completed with Limitations** (§2) | **26** |
-| **Partially Implemented** (§3) | **15** |
-| **Pending** (§3) | **6** |
-| **Needs Verification** (§3) | **1** |
+| **Partially Implemented** (§3) | **12** |
+| **Pending** (§3) | **5** |
+| **Needs Verification** (§3) | **3** |
 | **Future Scope** (§4) | **18** |
 | **Total Audited** | **111** |
 
-*(Section 3 holds **22** active non-future items: 15 Partially Implemented + 6 Pending + 1 Needs Verification.)*
+*(Section 3 holds **20** active non-future items: 12 Partially Implemented + 5 Pending + 3 Needs Verification.)*
 
 ---
 
 ## Section 1: Completed Functionality
 
-*(45 features — implemented, integrated, and verified via the 35-suite test runner.)*
+*(47 features — implemented, integrated, and verified via the 36-suite test runner.)*
 
-### Core CMS, HTTP & Infrastructure (9)
+### Core CMS, HTTP & Infrastructure (11)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
 2. **Request / Response & Router Core** — Native `Response.bytes`/`raw_bytes`, escaped `Response.not_found`, `304`/`413`/`429`/`503`, case-insensitive `Request.header()`, `Request.form_list()`, `core/request.py` multipart fix, `<path:name>` wildcard & `router.regex()`/`set_fallback()` ([core/request.py](core/request.py), [core/response.py](core/response.py), [core/router.py](core/router.py)).
 3. **Maintenance Mode (`503`)** — `_MaintenanceMiddleware` returns `503` + `Retry-After` to non-admins with bypass prefixes for login/reset/cron/health ([app.py](app.py), `tests/smoke_phase0.py`).
@@ -92,7 +92,9 @@
 42. **Block Bindings API** — `core/post-meta` (non-`_`) and `core/site-option` allowlist wired into `blocks/registry.py::render_block()` ([blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase4_modern_apis.py`).
 43. **CORS Middleware & `/api/batch/v1`** — `APICORSMiddleware` (`CORS_ORIGINS`, `OPTIONS` `204`), 25 sub-request cap, path/recursion guards ([modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase3_rest_v2.py`).
 44. **Link Manager (`py_links`) & Disabled-by-Default XML-RPC** — `/py-admin/link-manager.py`, `/api/links`, `/xmlrpc.php` (`ENABLE_XMLRPC=false` → `403`, XXE-guarded when enabled) ([modules/admin/network_links.py](modules/admin/network_links.py), [modules/api/xmlrpc.py](modules/api/xmlrpc.py)).
-45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (35 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (36 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+46. **Per-Request `autoload` Options Preload** — `AuthMiddleware.dispatch()` warms `Setting.preload_autoload()` once per request to avoid N+1 `py_options` reads and clears cache on DB switch ([cms/middleware.py](cms/middleware.py), [database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
+47. **Versioned DB Migrations (`db_version`)** — `CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, idempotent skip on reboot, and core lookup indexes (`idx_py_posts_status_type`, `idx_py_comments_post_app`, `idx_py_options_autoload`) ([database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 
 ---
 
@@ -133,14 +135,12 @@
 
 ## Section 3: Pending Implementation
 
-*(22 genuinely incomplete items: 15 Partially Implemented + 6 Pending + 1 Needs Verification.)*
+*(20 genuinely incomplete items: 12 Partially Implemented + 5 Pending + 3 Needs Verification.)*
 
 | Feature | Current Status | Priority | Dependencies | Current Implementation | Missing Work | Acceptance Criteria | Testing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Per-Request `autoload` Options Preload** | Partially Implemented | P1 | `cms/settings/model.py` | `Setting.preload_autoload()` exists & works | Call `Setting.preload_autoload()` once per request in `app.py` / `AuthMiddleware` (and clear on DB swap) | Single SQL query loads all `autoload='yes'` options on page load | Query-count assertion test |
-| **MySQL Connection Pooling, Locking & Reconnect** | Partially Implemented | P1 | `database/orm.py` | `_Pool` keeps one `_MySQLConnection` per DB with no cursor lock or reconnect | Add thread-safe connection pool/mutex, `ping(reconnect=True)` retry on idle disconnect, and live MySQL CI job | Concurrent threaded requests & idle-drop recovery succeed on MySQL/MariaDB | Integration test against MySQL 8 / MariaDB |
-| **Versioned DB Migrations (`db_version`)** | Partially Implemented | P1 | `database/init_db.py` | Ad-hoc `ALTER TABLE` checks run on every startup | Introduce `db_version` option and ordered N→N+1 migration functions | Fresh & upgraded DBs advance cleanly and skip already-applied migrations | Unit tests for migration idempotency |
-| **Live MySQL/MariaDB CI Matrix** | Pending | P1 | `.github/workflows/ci.yml` | CI tests SQLite `:memory:` only | Add GitHub Actions service container job (`mysql:8.0`) running ORM/installer/smoke suites | CI passes on both SQLite and MySQL 8 | GitHub Actions workflow run |
+| **MySQL Connection Locking, Buffering & Reconnect** | Needs Verification | P1 | `database/orm.py` | `_MySQLConnection` uses `RLock`, eager buffered cursor closing, and single reconnect retry on `errno 2006/2013/2055` outside tx (Phase 6.1 mock-verified) | Confirm against live MySQL 8 server via CI job | Concurrent threaded requests & idle-drop recovery succeed on real MySQL/MariaDB | `tests/smoke_phase6_db_reliability.py` (mock) + `scripts/verify_mysql.py` (CI) |
+| **Live MySQL/MariaDB CI Matrix** | Needs Verification | P1 | `.github/workflows/ci.yml` | `mysql:8.0` service job + `scripts/verify_mysql.py` added in Phase 6.1 | Inspect first live GitHub Actions `mysql` job execution | CI `mysql` job passes green on GitHub Actions | GitHub Actions workflow run |
 | **TOTP 2FA Profile UI & Login Input** | Partially Implemented | P1 | `modules/auth/two_factor.py` | Backend TOTP + backup codes + `auth.login.allowed` hook work | Add enable/disable/regenerate-backup-codes UI on `/py-admin/profile.py` and optional `totp_code` field on `templates/login.html` & `templates/py-login.html` | User can enroll, view URI/backup codes once, log in with TOTP, and disable via browser | End-to-end smoke test through `/py-admin/profile.py` & `/login` |
 | **WP 6.8+ `bcrypt` (`$wp$2y$`) Verification** | Needs Verification | P2 | `modules/auth/passwords.py` | `_verify_wp_bcrypt()` written; skips gracefully when `bcrypt` missing | Install `bcrypt` in an optional extra (`requirements-bcrypt.txt`) and run vector tests against real `$wp$2y$` hashes | Real WP 6.8+ `$wp$2y$` hash verifies and upgrades to PBKDF2 | Unit test with real `bcrypt` installed |
 | **Log Rotation & Structured Stdout Option** | Partially Implemented | P2 | `blocks/logger.py` | `5xx` logs as `ERROR`; lazy `LOG_LEVEL`; JSON-Lines file append | Replace bare `open(log_file, "a")` with `RotatingFileHandler`; add optional `LOG_FORMAT=json` for stdout | Log file rotates at size limit and preserves backups | Unit test checking rotation & JSON stdout |

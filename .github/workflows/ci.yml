@@ -21,9 +21,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install optional requirements
+      - name: Install requirements
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-      - name: Run full PyServer test & smoke suite (35 suites)
+      - name: Run full PyServer test & smoke suite (36 suites)
         run: python scripts/run_all_tests.py
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: pyserver_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DB_HOST: "127.0.0.1"
+      DB_PORT: "3306"
+      DB_NAME: "pyserver_ci"
+      DB_USER: "root"
+      DB_PASSWORD: "root"
+      MAIL_BACKEND: "memory"
+      DISABLE_PY_CRON: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Verify live MySQL 8 migrations, reconnect & transactions
+        run: python scripts/verify_mysql.py

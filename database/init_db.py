@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 
+from typing import Callable
+
 from database.orm import connect, connect_mysql, get_connection
 from cms.users.model import User
 from cms.content.models import Post, PostRevision
@@ -18,11 +20,105 @@ from cms.settings.model import Setting
 from modules.auth.passwords import hash_password
 from database.py_schema import PySchema
 
+CURRENT_DB_VERSION = 2
+_MIGRATIONS: list[tuple[int, str, Callable[[], None]]] = []
+
+
+def register_migration(version: int, description: str, fn: Callable[[], None]) -> None:
+    """Register an idempotent schema migration executed when db_version < version."""
+    v = int(version)
+    _MIGRATIONS[:] = [m for m in _MIGRATIONS if m[0] != v]
+    _MIGRATIONS.append((v, description, fn))
+    _MIGRATIONS.sort(key=lambda m: m[0])
+
+
+def get_db_version() -> int:
+    """Read py_options.db_version directly from DB (0 if unset or table absent)."""
+    if not _table_exists("py_options"):
+        return 0
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            'SELECT "value" FROM "py_options" WHERE "key" = ?', ("db_version",)
+        ).fetchone()
+    except Exception:
+        return 0
+    if row is None:
+        return 0
+    val = row["value"] if isinstance(row, dict) or hasattr(row, "keys") else row[0]
+    try:
+        return int(val or 0)
+    except (ValueError, TypeError):
+        return 0
+
+
+def set_db_version(version: int) -> None:
+    Setting.set_value("db_version", str(int(version)), group="system", autoload="yes")
+
+
+def _migration_v1_bootstrap() -> None:
+    _migrate_table_prefixes()
+    if _table_exists("py_users"):
+        _migrate_users()
+    if _table_exists("py_posts"):
+        _migrate_posts()
+    if _table_exists("py_options"):
+        _migrate_options()
+    PySchema.migrate_existing_tables()
+    User.create_table()
+    Post.create_table()
+    PostRevision.create_table()
+    Setting.create_table()
+    PySchema.create_tables()
+    _migrate_imported_roles()
+
+
+def _migration_v2_indexes() -> None:
+    conn = get_connection()
+    mysql = getattr(conn, "dialect", "sqlite") == "mysql"
+    if mysql:
+        stmts = (
+            'CREATE INDEX idx_py_posts_status_type ON py_posts (status(32), content_type(32))',
+            'CREATE INDEX idx_py_comments_post_app ON py_comments (comment_post_id, comment_approved(20))',
+            'CREATE INDEX idx_py_options_autoload ON py_options (autoload(20))',
+        )
+    else:
+        stmts = (
+            'CREATE INDEX IF NOT EXISTS idx_py_posts_status_type ON "py_posts" (status, content_type)',
+            'CREATE INDEX IF NOT EXISTS idx_py_comments_post_app ON "py_comments" (comment_post_id, comment_approved)',
+            'CREATE INDEX IF NOT EXISTS idx_py_options_autoload ON "py_options" (autoload)',
+        )
+    for sql in stmts:
+        try:
+            conn.execute(sql)
+        except Exception:
+            # Index may already exist on MySQL (errno 1061) or optional table absent in partial test DB.
+            pass
+    conn.commit()
+
+
+register_migration(1, "Initial prefix/column migrations and core schema creation", _migration_v1_bootstrap)
+register_migration(2, "Add core status/comment/autoload lookup indexes", _migration_v2_indexes)
+
+
+def run_migrations() -> list[int]:
+    """Execute any registered migrations newer than py_options.db_version."""
+    current = get_db_version()
+    applied: list[int] = []
+    for version, _desc, fn in sorted(_MIGRATIONS, key=lambda m: m[0]):
+        if version <= current:
+            continue
+        fn()
+        set_db_version(version)
+        applied.append(version)
+        current = version
+    return applied
+
 
 def init_db(path: str | dict = ":memory:", seed: bool = False) -> None:
     """
-    Open the database, create all tables, and (optionally) seed sample rows.
-    Safe to call on every startup – uses IF NOT EXISTS everywhere.
+    Open the database, run versioned migrations, verify tables, and optionally seed.
+    Safe to call on every startup; skips already-applied migrations via db_version.
     """
     if isinstance(path, dict):
         connect_mysql(path)
@@ -33,23 +129,10 @@ def init_db(path: str | dict = ":memory:", seed: bool = False) -> None:
         connect(path)
         display_path = path
 
-    _migrate_table_prefixes()
+    # Ensure option cache never bleeds across DB connections/switches.
+    Setting.clear_cache()
 
-    if _table_exists("py_users"):
-        _migrate_users()
-    if _table_exists("py_posts"):
-        _migrate_posts()
-    if _table_exists("py_options"):
-        _migrate_options()
-    PySchema.migrate_existing_tables()
-
-    # ── Create tables ──────────────────────────────────────────────────
-    User.create_table()
-    Post.create_table()
-    PostRevision.create_table()
-    Setting.create_table()
-    PySchema.create_tables()
-    _migrate_imported_roles()
+    run_migrations()
     _verify_tables()
 
     if seed:
@@ -314,7 +397,7 @@ def _seed() -> None:
     """Insert sample data only if the tables are empty."""
 
     # ── Settings ───────────────────────────────────────────────────────
-    if not Setting.objects.exists():
+    if not Setting.objects.filter(key="site_name").exists():
         Setting.objects.create(key="site_name",    value="PyServer",     group="general", label="Site name")
         Setting.objects.create(key="site_tagline", value="Built with pure Python", group="general")
         Setting.objects.create(key="posts_per_page", value="10",         group="content", value_type="int")

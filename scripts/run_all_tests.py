@@ -49,6 +49,7 @@ SUITES: list[list[str]] = [
     ["tests/smoke_phase4_modern_apis.py"],
     ["tests/smoke_phase4_abilities_ai.py"],
     ["tests/smoke_phase5_network_legacy.py"],
+    ["tests/smoke_phase6_db_reliability.py"],
 ]
 
 

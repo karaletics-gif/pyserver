@@ -54,6 +54,13 @@ class AuthMiddleware:
         self._router = router
 
     def dispatch(self, request):
+        # Warm per-connection autoload='yes' options cache once per request to avoid N+1 SQL reads.
+        try:
+            from cms.settings.model import Setting
+            Setting.preload_autoload()
+        except Exception:
+            pass
+
         # Resolve and attach user (cookie/header session first, then Application Password Basic Auth)
         user = get_current_user(request)
         if user is None:

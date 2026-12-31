@@ -112,7 +112,10 @@ def transaction():
     except Exception:
         if depth == 0:
             try:
-                raw.rollback()
+                if hasattr(conn, "rollback"):
+                    conn.rollback()
+                else:
+                    raw.rollback()
             except Exception:
                 pass
         raise
@@ -210,44 +213,123 @@ class _MySQLRow(dict):
 
 
 class _MySQLCursor:
-    def __init__(self, cursor):
+    def __init__(self, cursor, *, rows: list | None = None, rowcount: int = 0, lastrowid=None):
         self._cursor = cursor
-        self.rowcount = cursor.rowcount
-        self.lastrowid = cursor.lastrowid
+        self._rows = rows
+        self._idx = 0
+        self.rowcount = rowcount if rows is not None else cursor.rowcount
+        self.lastrowid = lastrowid if rows is not None else cursor.lastrowid
 
     def fetchone(self):
+        if self._rows is not None:
+            if self._idx >= len(self._rows):
+                return None
+            row = self._rows[self._idx]
+            self._idx += 1
+            return row
         row = self._cursor.fetchone()
         return _MySQLRow(row) if row is not None else None
 
     def fetchall(self):
+        if self._rows is not None:
+            remaining = self._rows[self._idx:]
+            self._idx = len(self._rows)
+            return remaining
         return [_MySQLRow(row) for row in self._cursor.fetchall()]
+
+    def close(self) -> None:
+        if self._cursor is not None:
+            try:
+                self._cursor.close()
+            except Exception:
+                pass
+
+
+_MYSQL_DISCONNECT_ERRNOS = frozenset({2006, 2013, 2055})
 
 
 class _MySQLConnection:
+    """Thread-serialized MySQL connection wrapper with reconnect-on-disconnect retry."""
+
     dialect = "mysql"
 
     def __init__(self, connection):
         self._connection = connection
+        self._lock = threading.RLock()
+
+    def _reconnect(self) -> None:
+        ping = getattr(self._connection, "ping", None)
+        if callable(ping):
+            ping(reconnect=True, attempts=2, delay=0.1)
+
+    def _run_once(self, sql: str, params: tuple):
+        from mysql.connector import Error
+
+        cursor = self._connection.cursor(dictionary=True)
+        try:
+            cursor.execute(sql, params)
+            has_rows = getattr(cursor, "with_rows", None)
+            if has_rows is True:
+                rows = [_MySQLRow(r) for r in cursor.fetchall()]
+                rowcount = cursor.rowcount
+                lastrowid = cursor.lastrowid
+                cursor.close()
+                return _MySQLCursor(None, rows=rows, rowcount=rowcount, lastrowid=lastrowid)
+            if has_rows is False:
+                rowcount = cursor.rowcount
+                lastrowid = cursor.lastrowid
+                cursor.close()
+                return _MySQLCursor(None, rows=[], rowcount=rowcount, lastrowid=lastrowid)
+            return _MySQLCursor(cursor)
+        except Error as exc:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+            if exc.errno == 1061 and sql.lstrip().upper().startswith("CREATE INDEX "):
+                return _MySQLCursor(_EmptyMySQLCursor())
+            raise
+        except Exception:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+            raise
 
     def execute(self, sql: str, params=()):
         from mysql.connector import Error
 
-        sql = _translate_mysql_sql(sql)
-        cursor = self._connection.cursor(dictionary=True)
-        try:
-            cursor.execute(sql, tuple(params))
-        except Error as exc:
-            cursor.close()
-            if exc.errno == 1061 and sql.lstrip().upper().startswith("CREATE INDEX "):
-                return _MySQLCursor(_EmptyMySQLCursor())
-            raise
-        return _MySQLCursor(cursor)
+        translated = _translate_mysql_sql(sql)
+        p_tuple = tuple(params)
+        with self._lock:
+            try:
+                return self._run_once(translated, p_tuple)
+            except Error as exc:
+                # Retry once on transient connection loss ONLY outside an active transaction.
+                if exc.errno in _MYSQL_DISCONNECT_ERRNOS and not _in_transaction():
+                    self._reconnect()
+                    return self._run_once(translated, p_tuple)
+                raise
 
     def commit(self):
-        self._connection.commit()
+        with self._lock:
+            self._connection.commit()
+
+    def rollback(self):
+        with self._lock:
+            self._connection.rollback()
+
+    def ping(self) -> bool:
+        with self._lock:
+            try:
+                self._reconnect()
+                return True
+            except Exception:
+                return False
 
     def close(self):
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
 
 
 class _EmptyMySQLCursor:

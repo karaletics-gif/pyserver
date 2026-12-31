@@ -11,9 +11,9 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 5.2** (Repo Hygiene, Test Isolation, CI Workflow & README Update, commit `707c896`).
-- **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **174 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems (visual JS block editor, FSE frontend template rendering, Interactivity runtime wiring, 2FA/i18n/Notes admin UIs, auto-updater, MySQL pooling/reconnect, and versioned DB migrations) remain partial or unimplemented.
-- **Current Test Status:** **35/35 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Latest Completed Phase:** **Phase 6.1** (Database Reliability, Versioned Migrations, Per-Request `autoload` & MySQL 8 CI Job).
+- **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **174 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems remain partial or future scope.
+- **Current Test Status:** **36/36 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
 - **Known Environment / Verification Limitations:**
   - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
   - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
@@ -28,6 +28,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
+| **Phase 6.1** | Database Reliability & Versioned Migrations | *(this commit)* | `database/orm.py` (`RLock`, buffered cursor close, `errno 2006/2013/2055` reconnect outside tx, `rollback()`/`ping()`), `database/init_db.py` (`CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, v2 lookup indexes), `cms/middleware.py` (per-request `Setting.preload_autoload()`), `scripts/verify_mysql.py`, `.github/workflows/ci.yml` (`mysql:8.0` job) | `tests/smoke_phase6_db_reliability.py` & `scripts/run_all_tests.py` PASS (36/36) | Live MySQL 8 CI job & reconnect wrapper await remote GitHub Actions execution against a real MySQL server (**Needs Verification** — local env tested with SQLite + MySQL mocks). |
 | **Phase 0** | Stabilize Baseline & Security Fixes | `1475c83` | `app.py`, `core/server.py`, `core/request.py`, `core/response.py`, `core/router.py`, `cookie/template_engine.py`, `blocks/csrf.py`, `blocks/middleware.py`, `blocks/theme_loader.py`, `database/orm.py`, `database/init_db.py`, `database/meta.py`, `cms/content/service.py`, `themes/{default,minimal}/search.html` | `tests/smoke_phase0.py` PASS (40/40) | `ThemeLoader.switch()` still leaks non-`theme.*`/`template.*` hooks; `theme.py` & templates run trusted Python with full `__builtins__`; `db_version` runner & MySQL pool/reconnect still open. |
 | **Phase 1.1** | Roles, Capabilities & User CRUD | `fa8a731` | `modules/auth/permissions.py` (6 roles, 40+ caps, `meta_cap`), `modules/auth/passwords.py`, `modules/auth/service.py`, `/py-admin/user-new.py`, `/py-admin/users/<uid>/delete`, `/py-admin/users.py`, `/py-admin/profile.py` | `tests/smoke_phase1_roles_users.py` PASS | `$wp$2y$` bcrypt verifier activates only when `bcrypt` is installed (**not installed** here → Needs Verification). New-user invite/set-password link not yet added. |
 | **Phase 1.2** | Taxonomies (Categories, Tags & Custom) | `48b0b69` | `cms/taxonomy/service.py`, `modules/admin/taxonomy.py`, `/py-admin/edit-tags.py`, `/py-admin/term.py`, `/category/<slug>`, `/tag/<slug>`, `/taxonomy/<tax>/<slug>`, `/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<tax>` | `tests/smoke_phase1_taxonomies.py` PASS | Tag autocomplete UI & custom-taxonomy rewrite/column polish are optional future enhancements. |
@@ -59,18 +60,17 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Test Suite Results (Re-Verified 2026-12-31)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **35/35 suites passed** (`exit 0`, ~59s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **36/36 suites passed** (`exit 0`, ~61s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
-- **Workflow:** `.github/workflows/ci.yml` runs `python scripts/run_all_tests.py` on push/PR to `main`.
-- **Matrix:** Python `3.11` and `3.12` on `ubuntu-latest` (`DB_PATH=:memory:`, `MAIL_BACKEND=memory`, `DISABLE_PY_CRON=1`).
-- **Gap:** Python `3.13`/`3.14` (local dev version) and **live MySQL/MariaDB** are not yet in the CI matrix; remote GitHub Actions execution status was not inspected (no GitHub API call made).
+- **Workflow:** `.github/workflows/ci.yml` runs `python scripts/run_all_tests.py` on push/PR to `main` (Python `3.11`/`3.12`, SQLite `:memory:`) plus a `mysql:8.0` service job running `scripts/verify_mysql.py` (Python `3.12`).
+- **Gap:** Python `3.13`/`3.14` (local dev version) is not in the matrix, and remote GitHub Actions run status for the new MySQL job has not yet been inspected here (**Needs Verification**).
 
 ### Database Compatibility Status
 - **SQLite (`:memory:` / dev file):** Verified (`3.50.4`, FTS5 compiled and active).
 - **MySQL / MariaDB:** `mysql-connector-python 26.7.0` is installed and literal-safe SQL translation + installer unit tests pass against mocks, **but live MySQL/MariaDB integration has NOT been verified in this environment**.
-- **ORM Gaps:** Single shared MySQL connection per DB in `database/orm.py::_Pool` (no thread cursor lock or auto-reconnect on idle timeout); no `db_version` incremental migration runner; no `OR`/`NOT`/join/`meta_query`/`tax_query` builder; `PyModel.save()` still performs 2 writes on insert.
+- **ORM Status:** `_MySQLConnection` now uses `RLock` thread serialization, eager buffered cursor closing (when `with_rows` is explicitly boolean), and single reconnect retry on disconnect `errno 2006/2013/2055` outside active transactions; `init_db.py` tracks `py_options.db_version` (`CURRENT_DB_VERSION = 2`) with v2 lookup indexes. Still pending: `OR`/`NOT`/join/`meta_query`/`tax_query` builder and eliminating the 2-write insert in `PyModel.save()`.
 
 ### Security Status
 - **Implemented & Verified:** Path traversal guards (templates, uploads, plugin/theme editors, zip installers), escaped/DEBUG-gated `500` errors, hardening headers + conditional `HSTS` + optional `CSP_POLICY`, double-submit CSRF (`pycsrf`), action-scoped HMAC nonces, auto-persisted `SECRET_KEY`, DB-backed hashed sessions (`token_hash`), sliding-window login/reset/comment throttling, KSES HTML sanitizer, XXE DTD/ENTITY guards (WXR & XML-RPC), SSRF-guarded outbound HTTP client, authenticated HMAC-CTR+MAC encryption for AI Connector keys, Recovery Mode plugin crash isolation, Security Audit Log (`py_audit_log`), and optional TOTP 2FA hook.
@@ -123,8 +123,10 @@ All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.m
 
 ## F. Next Recommended Phase
 
-**Phase 6 — Production Readiness, Integration Wiring & Database Hardening** (see [NeededToImplement.md §5](NeededToImplement.md#section-5-recommended-development-roadmap)):
-1. Wire already-built subsystems into live runtime paths (`Setting.preload_autoload()` per request, `publish_due_changesets()` cron job, `load_theme_patterns()` on theme activate, `interactivity.py` SSR/import-map hooks, `HTMLTagProcessor` in `appearance.py::_html_filter`, `icons.py` in `menu.py`).
-2. Harden MySQL/DB layer: thread-safe connection pooling/reconnect in `database/orm.py`, `db_version` incremental migration runner in `database/init_db.py`, and live MySQL/MariaDB CI testing.
-3. Add `RotatingFileHandler` log rotation (`blocks/logger.py`), align `SessionStore` idle-vs-absolute TTL, fix `ThemeLoader.switch()` non-`theme.*` hook leaking, and finish `/wp-json/` discovery coverage for Phase 4 routes.
-4. Close high-value UX gaps: 2FA profile setup UI + login `totp_code` field, and `i18n` locale selector + `__(...)` wrapping of core admin labels.
+**Phase 6.2 — Runtime Reliability & Hardening** (continuing Phase 6 in small milestones):
+1. Add `RotatingFileHandler` log rotation + optional `LOG_FORMAT=json` stdout (`blocks/logger.py`).
+2. Align `SessionStore` idle-vs-absolute TTL docstring/behavior (`modules/auth/sessions.py`).
+3. Track and isolate all hooks/filters registered during `theme.py` execution in `ThemeLoader.switch()` (`blocks/theme_loader.py`).
+4. Make `theme_editor` file writes atomic (`modules/admin/appearance.py`) and expand `py_audit_log` hooks (role changes, password resets, plugin/theme edits).
+
+*(Followed by **Phase 6.3** — Integration Wiring & `/wp-json/` discovery completion, and **Phase 6.4** — 2FA profile UI & login input.)*
