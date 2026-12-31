@@ -122,7 +122,7 @@ def _migrate_posts() -> None:
     mysql = getattr(conn, "dialect", "sqlite") == "mysql"
     if mysql:
         columns = {
-            row["COLUMN_NAME"]
+            row["COLUMN_NAME"].lower()
                 for row in conn.execute(
                 "SELECT COLUMN_NAME FROM information_schema.columns "
                 "WHERE table_schema = DATABASE() AND table_name = ?",
@@ -130,10 +130,10 @@ def _migrate_posts() -> None:
             ).fetchall()
         }
     else:
-            columns = {row["name"].lower() for row in conn.execute('PRAGMA table_info("py_posts")')}
+        columns = {row["name"].lower() for row in conn.execute('PRAGMA table_info("py_posts")')}
     migrations = _post_migrations(mysql)
     for name, definition in migrations.items():
-        if name not in columns:
+        if name.lower() not in columns:
             conn.execute(f'ALTER TABLE py_posts ADD COLUMN "{name}" {definition}')
     conn.execute(
         "UPDATE py_posts SET title = COALESCE(NULLIF(title, ''), post_title), "
@@ -203,7 +203,6 @@ def _migrate_users() -> None:
         "user_pass": "VARCHAR(255) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "user_email": "VARCHAR(100) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "user_nicename": "VARCHAR(50) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
-        "user_url": "VARCHAR(100) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "user_registered": "VARCHAR(32) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "user_activation_key": "VARCHAR(255) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "user_status": "BIGINT NOT NULL DEFAULT 0" if mysql else "INTEGER NOT NULL DEFAULT 0",
@@ -283,6 +282,7 @@ def _migrate_options() -> None:
 
 def _migrate_imported_roles() -> None:
     """Translate serialized WordPress role capabilities to PyServer roles."""
+    import re
     if not _table_exists("py_usermeta"):
         return
     conn = get_connection()
@@ -290,11 +290,12 @@ def _migrate_imported_roles() -> None:
         "SELECT user_id, meta_value FROM py_usermeta "
         "WHERE meta_key LIKE '%capabilities'"
     ).fetchall()
+    cap_key_re = re.compile(r's:\d+:"([A-Za-z0-9_-]+)";b:1;')
     for row in rows:
-        capabilities = str(row["meta_value"] or "")
-        if "administrator" in capabilities:
+        caps = set(cap_key_re.findall(str(row["meta_value"] or "")))
+        if "administrator" in caps:
             role = "admin"
-        elif "editor" in capabilities:
+        elif "editor" in caps:
             role = "editor"
         else:
             role = "member"

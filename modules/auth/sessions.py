@@ -114,6 +114,16 @@ class SessionStore:
                 del self._store[t]
             return len(victims)
 
+    def update_for_user(self, user_id: int, **data: Any) -> int:
+        """Update all active sessions belonging to *user_id*. Returns count."""
+        with self._lock:
+            count = 0
+            for entry in self._store.values():
+                if entry.get("user_id") == user_id:
+                    entry.update(data)
+                    count += 1
+            return count
+
     def count(self) -> int:
         with self._lock:
             return len(self._store)
@@ -128,9 +138,20 @@ class SessionStore:
         path: str = "/",
         http_only: bool = True,
         same_site: str = "Lax",
-        secure: bool = False,
+        secure: bool | None = None,
+        request=None,
     ) -> str:
         """Return a complete Set-Cookie header value for *token*."""
+        from core import config
+        if secure is None:
+            if config.SECURE_COOKIES == "true":
+                secure = True
+            elif config.SECURE_COOKIES == "auto" and request is not None:
+                proto = (request.header("X-Forwarded-Proto")
+                         if hasattr(request, "header") else request.headers.get("X-Forwarded-Proto", ""))
+                secure = proto.lower() == "https"
+            else:
+                secure = False
         age   = max_age if max_age is not None else self._ttl
         parts = [f"{self.COOKIE_NAME}={token}", f"Max-Age={age}", f"Path={path}"]
         if http_only:
@@ -145,8 +166,18 @@ class SessionStore:
         """Return a Set-Cookie value that expires the session cookie."""
         return f"{self.COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax"
 
+    def uses_header_token(self, request) -> bool:
+        """True if the request supplies an explicit X-Session-Token header."""
+        val = (request.header("X-Session-Token")
+               if hasattr(request, "header") else request.headers.get("X-Session-Token", ""))
+        return bool(val.strip())
+
     def extract_token(self, request) -> str | None:
-        """Parse the session token from the request Cookie header."""
+        """Parse the session token from X-Session-Token header or pysess Cookie."""
+        header_tok = (request.header("X-Session-Token")
+                      if hasattr(request, "header") else request.headers.get("X-Session-Token", ""))
+        if header_tok and header_tok.strip():
+            return header_tok.strip()
         raw = request.headers.get("Cookie", "")
         for part in raw.split(";"):
             part = part.strip()

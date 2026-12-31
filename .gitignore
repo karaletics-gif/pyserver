@@ -13,6 +13,8 @@ uploads/
 
 # Database
 *.db
+*.db-shm
+*.db-wal
 
 # OS files
 .DS_Store

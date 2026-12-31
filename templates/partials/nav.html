@@ -1,18 +1,26 @@
 <nav style="background:var(--surface); border-bottom:1px solid var(--border); padding:14px 24px; display:flex; align-items:center; gap:24px">
   <span style="color:var(--accent); font-weight:700; font-size:1.05rem; letter-spacing:-.01em">
-    PyServer
+    <?= site_name ?>
   </span>
   <a href="/">Home</a>
-  <a href="/about">About</a>
+  <a href="/posts">Posts</a>
+  <a href="/search">Search</a>
   <a href="/dashboard">Dashboard</a>
-  <a href="/hooks">Hooks</a>
+  <?py if current_user and getattr(current_user, "role", "") == "admin": ?>
+    <a href="/py-admin">Admin</a>
+  <?py end ?>
   <?py if current_user: ?>
     <span style="margin-left:auto; color:var(--muted); font-size:.9rem">
       Signed in as <strong style="color:var(--text)"><?= current_user.name ?></strong>
     </span>
-    <form method="POST" action="/logout">
-      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <form method="POST" action="/logout" style="margin:0">
+      <input type="hidden" name="_csrf" value="<?= locals().get('csrf_token', '') or '' ?>">
       <button type="submit">Sign out</button>
     </form>
+  <?py else: ?>
+    <span style="margin-left:auto; display:flex; gap:14px">
+      <a href="/login">Sign in</a>
+      <a href="/register">Register</a>
+    </span>
   <?py end ?>
 </nav>

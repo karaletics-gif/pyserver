@@ -1,0 +1,462 @@
+# Needed To Implement — PyServer CMS vs. WordPress Core
+
+**Date:** 2026-12-31  
+**Target Reference:** WordPress Core (latest release line **WordPress 7.2 "Vince"**, released Dec 8, 2026, including WordPress 6.5–7.2 APIs and classic core subsystems)  
+**Baseline Audited:** PyServer (`c:\Users\pc\Documents\Template\pyserver` — see [PROJECT_AUDIT.md](PROJECT_AUDIT.md) for original audit & [PROGRESS.md](PROGRESS.md) for live completed vs. remaining tracker)
+
+> **Source Transparency Note:** Downloading `https://wordpress.org/latest.zip` could not complete inside this environment's sandboxed network, so this document compares PyServer against the official WordPress core architecture, APIs, database schema, admin screens, REST endpoints, and 6.5–7.2 release features documented on `wordpress.org` / `developer.wordpress.org`. If you place a local copy of `wordpress-*.zip` in the workspace later, a file-by-file diff against `wp-admin/*.php` and `wp-includes/*.php` can be appended.
+
+---
+
+## Status Legend
+
+| Symbol | Meaning |
+| --- | --- |
+| ❌ **Missing** | Not implemented in PyServer yet. |
+| 🟡 **Partial / Schema Only** | Table, stub, or minimal version exists, but full WordPress functionality is missing. |
+| 🔧 **Broken / Misaligned** | Exists in PyServer but fails or diverges from WordPress behavior (details in `PROJECT_AUDIT.md`). |
+| ✅ **Implemented** | Core equivalent exists in PyServer (listed only for context where helpful). |
+
+## Priority Legend
+
+- **P0 — Fix Foundations First:** Bugs/security holes in existing PyServer features that block parity.
+- **P1 — Core Single-Site CMS Parity:** Features expected of any usable WordPress replacement (taxonomies, comments, media, settings, roles, trash/scheduling, email, cron, plugins, RSS/sitemaps, permalinks).
+- **P2 — Full Classic WordPress Parity:** Menus/widgets depth, Importer/Exporter (WXR), Site Health, Privacy/GDPR, i18n, full REST API, Customizer changesets, Object Cache/Transients, Recovery Mode, CLI.
+- **P3 — Modern Block Editor / FSE / WP 6.5–7.2 Parity:** Block editor, `theme.json`, Site Editor, Font Library, Interactivity API, Block Bindings, HTML API, DataViews/DataForm, Abilities API, AI Client/Connectors, Notes, `/random/`.
+- **P4 — Network & Legacy Compatibility:** Multisite Network, Links Manager, XML-RPC (recommend optional/disabled by default).
+
+---
+
+## 1. High-Level Coverage Scorecard
+
+| # | WordPress Domain | PyServer Status | Summary of Gap |
+| --- | --- | --- | --- |
+| 1 | Roles, Capabilities & Users | 🟡 Partial | 3 roles vs 6; 7 caps vs 30+; no password reset, email verification, Gravatar, Application Passwords, Add/Delete user UI, or user session manager. |
+| 2 | Content Lifecycle & Workflow | 🟡 Partial | Only `draft`/`published`/`archived`; missing `future`, `pending`, `private`, `trash`, `auto-draft`, password protection, sticky, hierarchy, custom fields, autosaves, bulk/quick edit, diff UI, Notes, `/random/`. |
+| 3 | Taxonomies (Categories & Tags) | 🟡 Schema Only | `py_terms`, `py_term_taxonomy`, `py_term_relationships`, `py_termmeta` exist; **0 routes, 0 UI, 0 API**. |
+| 4 | Comments, Moderation & Pings | 🟡 Read-Only | `py_comments`/`py_commentmeta` exist and admin lists comments; no submit form, nesting, moderation, spam, trash, notifications, trackbacks, or pingbacks. |
+| 5 | Media Library & Image Pipeline | 🟡 Minimal | Basic file upload/delete; no `YYYY/MM` folders, thumbnails/resizing, `srcset`, WebP/AVIF, image editor, metadata/alt/caption, modal picker, bulk actions, MIME magic check. |
+| 6 | Block Editor, Shortcodes & Embeds | ❌ Missing | Plain `<textarea>` only; no rich/block editor, shortcodes, oEmbed, KSES HTML sanitizer, `wpautop`, Block Bindings, Interactivity API, or pattern categories. |
+| 7 | Themes, Template Hierarchy & FSE | 🟡 Partial | Basic loader, child themes, Customizer, Menus, Widgets, File Editor; missing full 14-type template hierarchy, `theme.json`, Site Editor/FSE, Global Styles, Font Library, live theme preview, built-in widgets, nested menus, theme footer/sidebar rendering. |
+| 8 | Plugin System, MU-Plugins & Drop-Ins | ❌ Missing | No `plugins/`, activation lifecycle, plugin zip installer, Plugin File Editor, `mu-plugins/`, or drop-ins (`db.py`, `object-cache.py`, `advanced-cache.py`, `maintenance.py`). |
+| 9 | Admin Panel (`wp-admin`) & Settings | 🟡 Partial | Single General settings screen (3 fields); missing Writing, Reading, Discussion, Media, Permalinks, Privacy, Connectors, Updates, Screen Options, Help Tabs, `admin-ajax`, `admin-post`, Command Palette, DataViews. |
+| 10 | Tools, Site Health, Import/Export & Privacy | 🟡 Stub | Tools page is static text; missing Site Health, WXR Import/Export, converters, GDPR Personal Data Export/Erase, maintenance mode. |
+| 11 | REST API (`/wp/v2/*` & Namespaces) | 🟡 Minimal | Only 5 endpoints (`/api/health`, `settings`, `posts`, `posts/<slug>`, `search`); missing ~30+ core endpoints, `PATCH` server verb, Application Passwords, `_embed`, `_fields`, batching, schemas. |
+| 12 | Permalinks, Feeds, Sitemaps & SEO | ❌ Missing | Fixed URL patterns only; no Rewrite API, canonical/old-slug redirects, RSS/Atom/RDF feeds, XML sitemaps, `robots.txt`, OpenGraph, `/random/`. |
+| 13 | Cron, Email & Outbound HTTP | ❌ Missing | No task scheduler (scheduled posts/cleanup), no SMTP/mail abstraction, no outbound HTTP API wrapper. |
+| 14 | Caching & Performance | ❌ Missing | No Transients API, persistent Object Cache, page cache, `ETag`/`304`, compression, asset versioning, or FTS search. |
+| 15 | Security Hardening & Recovery Mode | 🟡 Partial | Phase 0 fixes done (draft leaks, path traversal, 500 XSS, headers, anon `pycsrf`, URL validation, admin self-lockout); still missing action-scoped nonces, KSES, 2FA, rate limiting, Recovery Mode, persistent sessions, bcrypt `$wp$2y$`. |
+| 16 | i18n, l10n & Accessibility | ❌ Missing | English-only hardcoded strings; no translation catalogs, locale/timezone, RTL, or WCAG 2.1 AA audit. |
+| 17 | Database, Metadata API & Migrations | 🟡 Partial | Dual-dialect ORM exists; missing unified Metadata API, `db_version` upgrade tracker, transactions/rollback API, safe prepared-SQL MySQL adapter, query profiling, backup/restore. |
+| 18 | Multisite (Network) | ❌ Missing | Single-site only; no `py_blogs`/`py_site`/`py_sitemeta`/`py_registration_log`/`py_signups`, subdomain/subdirectory routing, or Super Admin screens. |
+| 19 | AI & WP 7.x APIs | ❌ Missing | No Abilities API, AI Client / Connectors API, HTML API streaming parser, Script Modules / Import Maps, or Entity Fields/Actions API. |
+| 20 | CLI, Updates, Production Server & Legacy | ❌ Missing | Single-threaded stdlib `HTTPServer`; no CLI (`pywp`), core/theme/plugin updater, Link Manager UI, or optional XML-RPC. |
+
+---
+
+## 2. Detailed Feature-by-Feature Gap List
+
+### Domain 1 — Roles, Capabilities & User Management
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Full 5 single-site roles + Super Admin | `administrator`, `editor`, `author`, `contributor`, `subscriber`, `super_admin` | 🟡 Partial | P1 | `modules/auth/permissions.py` only defines `admin`, `editor`, `member`. Add `author`, `contributor`, `subscriber` (and `super_admin` for Multisite). |
+| Granular 30+ capabilities + object ownership | `edit_posts`, `edit_others_posts`, `edit_published_posts`, `edit_private_posts`, `publish_posts`, `delete_*`, `edit_pages`, `edit_others_pages`, `upload_files`, `moderate_comments`, `manage_categories`, `manage_links`, `switch_themes`, `edit_themes`, `install_themes`, `activate_plugins`, `install_plugins`, `edit_plugins`, `edit_users`, `create_users`, `delete_users`, `list_users`, `promote_users`, `manage_options`, `export`, `import`, `unfiltered_html`, `read_private_*` | 🟡 Partial | P1 | PyServer has only 7 coarse capabilities with **no ownership checks** (e.g., `meta_cap` equivalent `can(user, "edit_post", post)`). |
+| Admin Create / Delete / Bulk User CRUD | `user-new.php`, `users.php` bulk actions & content reassignment on delete | ❌ Missing | P1 | Add `/py-admin/user-new.py`, user deletion (reassign posts to another user or delete), bulk role change, bulk delete. Note: current `Add New` in `admin_user.html` wrongly links to `/register`. |
+| Search, sort & paginate Users | `users.php` search, role tabs, column sorting, pagination | 🟡 Partial | P1 | `users.html` has role filter tabs only; add search box, sort, pagination, and post-count column. |
+| Self-service Profile & Password change inside `/py-admin` | `profile.php` | 🟡 Partial | P1 | Move/expose profile screen inside `admin/layout.html` for all logged-in roles (not just admins). |
+| Forgot Password / Password Reset flow | `wp-login.php?action=lostpassword` & `rp` | ❌ Missing | P1 | Requires Mail API (Domain 13). Time-limited single-use HMAC reset token stored hashed in `user_activation_key`. |
+| Email Change Verification & New-User Activation | Confirmation email before updating `user_email`, invite/set-password link | ❌ Missing | P1 | Update `admin_edit_user` and self-profile flows. |
+| Membership Toggle & Default Role setting | `users_can_register`, `default_role` options | ❌ Missing | P1 | `/register` is always open and hardcoded to `member`. Wire to General Settings. |
+| Username (`user_login`) login support | Login via username or email | ❌ Missing | P2 | PyServer login accepts email only. |
+| User Avatars / Gravatar + Custom Avatar | `get_avatar()`, Gravatar hash & rating settings | ❌ Missing | P2 | Add avatar helper in `cms/users/avatar.py` + Discussion avatar settings. |
+| Active Sessions Management UI ("Log Out Everywhere Else") | `profile.php` session tokens | ❌ Missing | P2 | `sessions.delete_for_user()` exists; add UI button to revoke other sessions and view active sessions (needs persistent session store). |
+| Application Passwords | `wp-admin/authorize-application.php`, `_application_passwords` usermeta | ❌ Missing | P2 | Needed for REST API clients, mobile apps, and headless publishing without cookies/CSRF. |
+| User Meta API & Custom Profile Fields UI | `get_user_meta()` / `update_user_meta()` / `py_usermeta` | 🟡 Schema Only | P1 | `UserMeta` model exists but no helper API or UI exposes it. |
+| WP 6.8+ bcrypt (`$wp$2y$`) password import compatibility | `wp_hash_password()` / `wp_check_password()` | ❌ Missing | P2 | `modules/auth/passwords.py` supports legacy phpass (`$P$`/`$H$`) only; add optional bcrypt verification so modern WP 6.8+ imports can log in and rehash to PBKDF2. |
+| Admin Personal Options enforcement | `admin_color_scheme`, `rich_editing`, `comment_shortcuts`, `show_admin_bar_front` | 🔧 Stored Only | P2 | Saved in `py_users` by `admin_edit_user` but ignored everywhere in UI. Apply CSS color schemes, editor toggle, frontend admin bar, and shortcuts. |
+| Role Editor / Custom Roles API | `add_role()`, `remove_role()`, `get_role()` | ❌ Missing | P2 | Currently `ROLES` is a static dict in `modules/auth/permissions.py`. Move to DB-backed/hookable registry. |
+
+---
+
+### Domain 2 — Content Lifecycle, Post Types, Statuses & Editorial Workflow
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Scheduled Publishing (`future`) | `post_status = 'future'` + `publish_future_post` cron | ❌ Missing | P1 | Add future date picker in editors + cron hook to auto-publish when `post_date_gmt <= now`. |
+| Pending Review (`pending`) | `post_status = 'pending'` | ❌ Missing | P1 | Contributors submit for editor review instead of publishing. |
+| Private Posts & Pages (`private`) | `post_status = 'private'` | ❌ Missing | P1 | Visible only to authors/editors/admins with `read_private_posts`/`read_private_pages`. |
+| Trash Bin (soft delete, restore, empty trash, auto-purge 30d) | `post_status = 'trash'`, `_wp_trash_meta_*` | ❌ Missing | P1 | Currently deletion is immediate hard-delete (`svc_delete_post`). |
+| Auto-Draft & Autosave | `post_status = 'auto-draft'`, periodic AJAX autosaves | ❌ Missing | P2 | Prevent lost edits on browser crash/close; save per-user autosave revision. |
+| Password-Protected Posts/Pages | `post_password` column + unlock form & cookie | ❌ Missing | P2 | Column exists in `py_posts` but is completely ignored by views and API. |
+| Sticky Posts | `sticky_posts` option | ❌ Missing | P2 | Pin selected posts to top of blog index. |
+| Hierarchical Pages & Page Templates | `post_parent`, `menu_order`, `_wp_page_template` | ❌ Missing | P1 | Support parent selector, nested URLs (`/parent/child/`), ordering, and theme-declared custom page templates (`Template Name`). |
+| Post Formats | `aside`, `gallery`, `link`, `image`, `quote`, `status`, `video`, `audio`, `chat` | ❌ Missing | P3 | Optional taxonomy/term support for classic themes. |
+| Custom Fields / Post Meta UI & API | `py_postmeta`, `add_post_meta()`/`get_post_meta()`/`update_post_meta()` | 🟡 Schema Only | P1 | Build unified metadata helper + Custom Fields metabox/panel in editors. |
+| Full Revision History UI + Visual Diff Viewer + Revision Limits | `revision.php` side-by-side/inline diff, `WP_POST_REVISIONS` cap, visual change tracking (WP 7.0) | 🔧 Partial | P1 | Fix duplicate rev-1 bug + missing page revisions first (`PROJECT_AUDIT.md` H6); add unified/HTML diff view, author/timestamp/note display, max-revisions cap, and autosave separation. |
+| Bulk Actions & Quick Edit on list screens | `edit.php` checkboxes (Edit, Move to Trash, Restore, Delete Permanently, Status/Author/Category bulk edits) | ❌ Missing | P1 | Add to `/py-admin/edit.py`. |
+| Advanced List Filtering & Sorting | Month/Year dropdown, Category filter, Author filter, sortable columns, Screen Options (items/page, column visibility) | 🟡 Partial | P1 | `edit.py` only has All/Published/Draft tabs and substring search. Add Archived/Pending/Private/Future/Trash tabs, date/category/author filters, column sort, SQL pagination (not in-memory). |
+| Editorial Author / Publish Date / Slug / Excerpt / SEO editing for ALL post types | `post.php` sidebar controls | 🟡 Partial | P1 | Theme post editor lacks author & date controls; admin `post_edit.html` lacks excerpt, meta title/desc, author, date, and revisions. |
+| Front-End Post Preview (draft/pending/unsaved) | `?preview=true` with nonce/capability check | ❌ Missing | P1 | Safe preview URL for unpublished items and unsaved edits. |
+| Featured Image (`_thumbnail_id`) | Post Thumbnail support + theme helper | ❌ Missing | P1 | Connect Media Library picker to `py_postmeta._thumbnail_id`. |
+| Editorial Notes & Emoji Reactions | WP 6.9–7.2 block/editorial Notes + reactions | ❌ Missing | P3 | Optional collaborative review comments tied to posts/blocks without appearing publicly. |
+| Random Content Redirect (`/random/`) | WP 7.2 built-in `/random/` endpoint with type/category/tag query args & filter | ❌ Missing | P3 | Small, clean addition in `app.py` once taxonomies exist. |
+| Ping/Trackback status per post | `comment_status`, `ping_status` UI toggles | 🟡 Schema Only | P2 | Columns exist in `py_posts`; no UI toggle or enforcement. |
+| Extended `register_post_type()` options | `hierarchical`, `supports`, `has_archive`, `rewrite`, `taxonomies`, `show_in_rest`, `capability_type`, `menu_icon`, `labels` | 🟡 Partial | P1 | `cms/content/post_types.py` supports basic labels/urls only; add archive routes, taxonomy attachment, REST exposure, and capability mapping. |
+
+---
+
+### Domain 3 — Taxonomies (Categories, Tags & Custom Taxonomies)
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Taxonomy Service & Registration API | `register_taxonomy()`, `get_taxonomies()`, hierarchical vs flat | ❌ Missing | P1 | Create `cms/taxonomy/service.py` using `Term`, `TermTaxonomy`, `TermRelationship`, `TermMeta`. |
+| Categories CRUD (hierarchical) | `edit-tags.php?taxonomy=category` (name, slug, parent, description, post count, bulk delete) | 🟡 Schema Only | P1 | Route `/py-admin/edit-tags.py?taxonomy=category` + Posts submenu entry. |
+| Tags CRUD (flat) | `edit-tags.php?taxonomy=post_tag` | 🟡 Schema Only | P1 | Route `/py-admin/edit-tags.py?taxonomy=post_tag` + autocomplete in editor. |
+| Default Category & Uncategorized fallback | `default_category` option, reassign posts when deleting a category | ❌ Missing | P1 | Wire into Writing Settings. |
+| Post ↔ Term assignment UI in editors | Category checkboxes, Tag chips/autocomplete, quick-add category | ❌ Missing | P1 | Add to post editor and admin generic editor + API. |
+| Term Meta API & UI | `py_termmeta`, `get_term_meta()` / `update_term_meta()` | 🟡 Schema Only | P2 | Add CRUD helpers & hookable fields in term edit screen. |
+| Public Taxonomy Archive pages | `/category/<slug>`, `/tag/<slug>`, `/taxonomy/<tax>/<term>` | ❌ Missing | P1 | Paginated archive routes with RSS feed support and `category`/`tag`/`taxonomy` templates. |
+| Custom Taxonomy UI & Rewrite support | `register_taxonomy()` custom slug, REST, admin column, filter dropdown | ❌ Missing | P2 | Auto-register submenu under attached post types. |
+| Categories ↔ Tags Converter tool | Tools → Import converter | ❌ Missing | P2 | Convert term rows between `category` and `post_tag`. |
+
+---
+
+### Domain 4 — Comments, Moderation, Trackbacks & Pingbacks
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Public Comment Submission Form & Handler | `wp-comments-post.php` | ❌ Missing | P1 | Route `POST /comments` with CSRF/nonce, validation, open/closed check (`comment_status`), and logged-in vs guest handling. |
+| Threaded / Nested Comments Display | `comment_parent`, `max_depth`, comment pagination & sorting | ❌ Missing | P1 | Render comment tree in `single.html` / `page.html` templates + maintain `py_posts.comment_count`. |
+| Comment Moderation Actions | Approve, Unapprove, Mark as Spam, Trash, Restore, Delete Permanently, Quick Edit, Edit, Reply | ❌ Missing | P1 | `/py-admin/edit-comments.py` is currently strictly read-only. Add status tabs (All, Mine, Pending, Approved, Spam, Trash), search, bulk actions, and row actions. |
+| Comment Auto-Close, Moderation Rules & Disallowed Keys | Discussion settings: require name/email, require login, require approval, prior-approved bypass, link-count hold, moderation keywords, disallowed keywords | ❌ Missing | P1 | Create spam/moderation evaluator in `cms/comments/service.py`. |
+| Anti-Spam / Akismet-style hook & Honeypot / Rate Limit | Comment flood check, hookable spam filter (`pre_comment_approved`) | ❌ Missing | P1 | Rate-limit comment posts per IP + hookable spam plugin interface. |
+| Comment Email Notifications | Notify post author & moderators on new/pending comment | ❌ Missing | P2 | Depends on Mail API (Domain 13). |
+| Comment Meta API | `py_commentmeta`, `get_comment_meta()` / `update_comment_meta()` | 🟡 Schema Only | P2 | Helper API for ratings/likes/flags/plugin data. |
+| Edit/Delete own comment & Author IP/User-Agent capture | Privacy-conscious IP/UA storage & moderation audit | ❌ Missing | P2 | Populate `comment_author_ip` / `comment_agent` per privacy rules. |
+| Trackbacks & Pingbacks | Inbound/outbound pingback discovery, `to_ping`/`pinged` processing | ❌ Missing | P4 | Legacy feature; low priority (consider optional/disabled by default for SSRF/spam safety). |
+
+---
+
+### Domain 5 — Media Library & Image Processing Pipeline
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Date-organized upload directories (`YYYY/MM`) | `uploads_use_yearmonth_folders` | ❌ Missing | P1 | `modules/admin/routes.py` writes flat into `uploads/`. Add configurable `YYYY/MM/` layout + safe multi-segment serving route. |
+| Image Size Generation & Responsive `srcset` | `thumbnail`, `medium`, `medium_large`, `large`, custom `add_image_size()`, `_wp_attachment_metadata`, `wp_get_attachment_image()` | ❌ Missing | P1 | Use Pillow (`PIL`) or optional `pyvips` to generate sizes and emit `srcset`/`sizes` attributes. |
+| Modern Image Formats (WebP, AVIF, HEIC) | WP 5.8–7.1 format pipeline | 🟡 Partial | P2 | WebP allowed as raw extension; no AVIF/HEIC or conversion/optimization pipeline. |
+| Client-Side WASM Media Processing option | WP 7.1 browser-side resize/compress/WebP/AVIF via Web Worker | ❌ Missing | P3 | Optional progressive enhancement in upload UI (`canvas`/WASM) to reduce server CPU. |
+| Built-in Image Editor | Crop, rotate, flip, scale, aspect-ratio, restore original | ❌ Missing | P2 | Backend endpoint with Pillow + simple JS crop UI in attachment screen. |
+| Attachment Metadata Editor | Title, Alt Text, Caption (`post_excerpt`), Description (`post_content`), File URL copy, Uploader, Uploaded-to parent, EXIF metadata | ❌ Missing | P1 | Currently uploads only store filename as title and blank body/excerpt. |
+| Reusable Media Picker Modal | `wp.media` modal embedded in post editors, Customizer image controls, Featured Image, Site Icon, Logo | ❌ Missing | P1 | Right now Customizer forces users to copy/paste URLs manually from a separate tab. |
+| Library Views, Filters, Pagination & Bulk Delete | Grid/List toggle, filter by MIME type (Images/Audio/Video/Docs) & Date, Unattached filter, pagination, bulk select/delete, drag-and-drop multi-file upload | 🟡 Partial | P1 | Current `upload.html` supports single-file upload, title search, and one-by-one delete only. |
+| Audio / Video / PDF / Document Support & Thumbnails | MP3, WAV, OGG, MP4, WebM, DOCX, XLSX, PPTX, PDF preview thumbnail | 🟡 Partial | P2 | Currently only `jpg`, `jpeg`, `png`, `gif`, `webp`, `pdf`, `txt` allowed. Add configurable safe MIME allowlist + HTML5 `<audio>`/`<video>` previews. |
+| Content/Magic-Byte Validation & Safe SVG Policy | `wp_check_filetype_and_ext()`, strict MIME sniffing | ❌ Missing | P1 | `_save_upload()` trusts filename extension only (`PROJECT_AUDIT.md` M9). |
+| Public Attachment View & Download Handling | `attachment.php` / mime templates | ❌ Missing | P2 | Optional toggle (WP 6.4+ disables attachment pages by default for new installs). |
+| Big Image Threshold & Upload Chunking | `big_image_size_threshold` (2560px), streaming multipart upload | ❌ Missing | P2 | Avoid loading full multi-MB request body into RAM before checking `MAX_UPLOAD_MB`. |
+
+---
+
+### Domain 6 — Block Editor (Gutenberg), Shortcodes & Rich Content
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Rich Text / Visual Editor (WYSIWYG or Markdown) | Block Editor / Classic TinyMCE | ❌ Missing | P1 | Currently plain `<textarea>` and raw HTML-escaped display (no paragraphs, bold, links, lists, or images!). Add at minimum a clean rich-text/Markdown editor with safe HTML rendering. |
+| Block Grammar, Parser & Registry | `<!-- wp:namespace/block {"attr":...} -->`, `register_block_type()`, server-side dynamic blocks | ❌ Missing | P3 | Design Python `blocks/registry.py` (supports pure-Python block registration analogous to WP 7.0 PHP-only block registration). |
+| Core Block Library | Text (Paragraph, Heading, List, Quote, Code, Preformatted, Pullquote, Table, Verse), Media (Image, Gallery, Audio, Video, Cover, File, Media & Text), Design (Buttons, Columns, Group, Row, Stack, Separator, Spacer, More), Widgets (Search, Latest Posts, Categories, Archives, Tag Cloud, Calendar, Social Icons, Shortcode), Theme/FSE (Site Logo, Title, Nav, Post Title/Content/Date/Author/Terms, Query Loop, Template Part) | ❌ Missing | P3 | Start with core content blocks + lightweight JS editor (or TipTap/Editor.js/custom block editor) that serializes cleanly to block markup. |
+| Shortcode API | `[shortcode attr="val"]content[/shortcode]`, `add_shortcode()`, `do_shortcode()`, `strip_shortcodes()` | ❌ Missing | P1 | Easy pure-Python module (`cookie/shortcodes.py`) hooked into content rendering filter (`the_content`). |
+| Content Formatting Pipeline (`the_content` filters) | `wpautop` (paragraphs/`<br>`), smart quotes/typography, clickable links, safe HTML KSES filtering, lazy-load `<img>`, responsive `srcset`, shortcode expansion, oEmbed expansion | ❌ Missing | P1 | Right now `post.body` is printed literally with HTML escaping (even `<p>` tags seeded by `test_final.py` appear as literal text!). |
+| HTML Sanitizer (KSES equivalent) | `wp_kses()`, `wp_kses_post()`, allowed tags/attrs/protocols per role, `unfiltered_html` | ❌ Missing | P1 | Critical once rich HTML is allowed in posts, pages, comments, or widgets. Use an allowlist HTML parser (stdlib `html.parser` or `nh3`/`bleach`). |
+| oEmbed Client & Provider | Auto-embed YouTube, Vimeo, X, SoundCloud URLs + proxy endpoint `/oembed/1.0/proxy` + expose site posts as oEmbed `/oembed/1.0/embed` | ❌ Missing | P2 | Include caching (via Transients) and SSRF guards (block private IPs). |
+| Reusable / Synced Patterns Management | `wp_block` CPT, Synced vs Unsynced patterns, Pattern Categories, Theme-bundled `patterns/` auto-registration | 🟡 Partial | P2 | `pattern` post type exists in `post_types.py` as a plain text item with no editor insertion UI, sync rendering, or categories. |
+| Block Styles, Variations & Responsive Visibility | `register_block_style()`, device-specific visibility (WP 7.0) | ❌ Missing | P3 | Paired with Block Editor & Global Styles. |
+| Block Bindings API | Bind block attributes to `py_postmeta` / dynamic sources (WP 6.5–7.0) | ❌ Missing | P3 | Avoids custom JS for dynamic custom fields in templates. |
+| Interactivity API | Reactive directives (`data-wp-*`) + server state hydration (WP 6.5+) | ❌ Missing | P3 | Optional lightweight progressive frontend runtime. |
+| Always-Iframed Editor & Entity Fields / Actions API (DataForm) | WP 7.0 always-iframed canvas; WP 7.2 Entity Fields/Actions API for dynamic editor inspector sidebar | ❌ Missing | P3 | Expose post status, date, author, slug, and registered meta as schema-driven sidebar fields. |
+| Content Readability Helpers | Word count, reading time, TOC, `<!--more-->` split, `<!--nextpage-->` multi-page posts | ❌ Missing | P2 | Straightforward helpers in `cms/content/`. |
+
+---
+
+### Domain 7 — Theme Architecture, Template Hierarchy, Full Site Editing (FSE) & Customizer
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Complete Template Hierarchy | `front-page`, `home`, `single-{type}-{slug}`, `single-{type}`, `single`, `singular`, `page-{slug}`, `page-{id}`, custom page template, `archive`, `category-{slug/id}`, `tag-{slug/id}`, `taxonomy-{tax}-{term}`, `author-{nicename/id}`, `date`/`year`/`month`/`day`, `search`, `404`, `attachment` | 🟡 Partial | P1 | `Theme.resolve_template()` only handles `single`, `page`, `archive`, `404`, `search` → `index`. Neither bundled theme actually ships separate `single.html`, `page.html`, `archive.html`, `search.html`, or `404.html`! |
+| Bundled Theme Completeness | Working search form, footer menu, sidebar widget area, `header_text`, Dashboard/Admin nav links, proper `style.css` & `assets/` | ✅ Basic Parity | P1 | Both `default` & `minimal` now ship `search.html` and render footer menus, sidebar widgets, `header_text`, Dashboard/Admin links, and SEO meta (smoke tested). |
+| Customizer Live Preview of ALL Settings | Real-time update of Site Title, Tagline, Logo, Header Text, Copyright, Menus, Widgets (selective refresh), not just CSS | 🟡 Partial | P2 | `customize.js` currently live-updates only `<style id="py-customizer">`. |
+| Customizer Changesets, Drafts, Scheduling, Undo/Redo & Theme Live Preview | Preview an *inactive* theme before activating; save Customizer draft / share preview link / schedule publish | ❌ Missing | P2 | Currently Publish writes straight to live `py_options`. |
+| Navigation Menus Depth | Nested sub-menus (parent/child hierarchy), menu item picker (Pages, Posts, Categories, Custom Links), multiple named menus, dynamic theme-registered menu locations (`register_nav_menus`), menu item CSS classes/target/rel/description, `nav_menu_item` model | 🟡 Partial | P2 | `nav-menus.py` only supports flat label/url lists for hardcoded `primary` and `footer`. |
+| Built-In Widget Catalog & Block Widgets | Search, Recent Posts, Recent Comments, Archives, Categories, Tag Cloud, Calendar, Navigation Menu, Image, Audio, Video, Gallery, Custom HTML, Text, RSS | 🟡 Partial | P2 | `widgets.py` only has raw `Text` and `Custom HTML`! |
+| `theme.json` Design Tokens & Global Styles | Colors, gradients, typography, spacing scale, layout widths, border/shadow, responsive breakpoint controls (WP 7.1), native form element styling (WP 7.2), Style Variations (`styles/*.json`), Global Styles revisions | ❌ Missing | P3 | JSON-driven theme configuration merged with user overrides stored in DB (`wp_global_styles` CPT). |
+| Full Site Editing (Site Editor) | Edit Templates, Template Parts (header/footer), Styles, Navigation, Pages, and Patterns visually in `/py-admin/site-editor.py` | ❌ Missing | P3 | Successor to classic Customizer + Widgets + Menus. |
+| Font Library | Upload local `.woff2`/`.ttf`/`.otf` fonts + browse/install Google Fonts into `py_posts` (`wp_font_family` / `wp_font_face`), generate `@font-face` CSS | ❌ Missing | P3 | Currently `customizer.py` only offers 5 hardcoded OS font stacks. |
+| Remote Theme Directory Browser & Theme Auto-Updates | Browse/search/install themes from a registry API; check updates & one-click update with rollback | ❌ Missing | P2 | Currently upload `.zip` and create child theme only. |
+| Theme Feature Support Declarations & Post Thumbnails/Feeds/HTML5 | `add_theme_support()` (`title-tag`, `post-thumbnails`, `custom-logo`, `custom-header`, `custom-background`, `automatic-feed-links`, `html5`, `editor-styles`, `wp-block-styles`, `responsive-embeds`, `align-wide`) | 🟡 Partial | P2 | Only `THEME_SUPPORTS` string set exists for hiding Customize/Menus/Widgets screens. |
+| Child Theme Multi-Level Safety & Delete Guard | Prevent deleting parent of *any* child theme; `get_template_directory()` vs `get_stylesheet_directory()` helpers | 🟡 Partial | P1 | Delete guard implemented in `blocks/theme_loader.py` (smoke tested); directory helpers still pending. |
+| Native Admin SVG Icon API | Public reusable SVG icon registry for admin menu/bar/UI (WP 7.1–7.2) | ❌ Missing | P3 | Replace raw Unicode symbols (`\u2302`, `\u270e`, etc.) in `modules/admin/menu.py` with crisp accessible inline SVGs. |
+| Template Part / Partial Asset Helpers & Nested Assets | Multi-segment `/themes/<slug>/assets/<subpath>` route + cache-busting `?ver=` query strings | 🟡 Partial | P1 | Nested route `/themes/<slug>/assets/<path:filename>` implemented (smoke tested); `?ver=` cache-busting still pending. |
+
+---
+
+### Domain 8 — Plugin System, Must-Use Plugins & Drop-Ins
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Plugin Architecture & Discovery | `plugins/<slug>/plugin.py` with header metadata (`PLUGIN_NAME`, `VERSION`, `AUTHOR`, `DESCRIPTION`, `REQUIRES_PYSERVER`, `REQUIRES_PLUGINS`, `LICENSE`) | ❌ Missing | P1 | Create `blocks/plugin_loader.py` mirroring `theme_loader.py`, tracking active plugins in `py_options.active_plugins`. |
+| Plugin Admin Screens | Installed Plugins (All/Active/Inactive/Must-Use/Drop-ins tabs, search, bulk Activate/Deactivate/Delete), Add Plugin (`.zip` upload + optional directory search) | ❌ Missing | P1 | Routes `/py-admin/plugins.py`, `/py-admin/plugin-install.py`. |
+| Plugin Lifecycle Hooks | `register_activation_hook`, `register_deactivation_hook`, `register_uninstall_hook` (`uninstall.py`) | ❌ Missing | P1 | Safe table creation/cleanup on activate vs uninstall. |
+| Plugin File Editor | `/py-admin/plugin-editor.py` (gated by `DISALLOW_FILE_EDIT` & `edit_plugins` cap) | ❌ Missing | P2 | Reuse syntax-check logic from `theme_editor`. |
+| Must-Use Plugins (`mu-plugins/`) | Auto-loaded on every request, cannot be deactivated in admin UI | ❌ Missing | P2 | Helpful for deployment/security/SSO extensions. |
+| Drop-Ins | `db.py` (DB override), `object-cache.py` (Redis/Memcached), `advanced-cache.py` (page cache), `maintenance.py` (maintenance page), `fatal-error-handler.py` | ❌ Missing | P2 | Clean extension slots in bootstrap (`app.py`). |
+| Plugin Dependency Resolution & Safe Boot | `Requires Plugins` check; disable crashing plugin automatically on exception | ❌ Missing | P2 | Pairs with Recovery Mode (Domain 15). |
+| `DISALLOW_FILE_MODS` Flag | Disable zip uploads/installs/updates/file edits in immutable deployments | ❌ Missing | P2 | Currently only `DISALLOW_FILE_EDIT` exists. |
+
+---
+
+### Domain 9 — Admin Panel (`wp-admin`) & Settings Hub
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| **Settings → General** (full) | Site Title, Tagline, Site Address/URL, Admin Email (w/ change verification), Membership checkbox, New User Default Role, Site Language, Timezone, Date Format, Time Format, Week Starts On | 🟡 Partial | P1 | Currently has only `site_name`, `site_tagline`, `posts_per_page` (and `posts_per_page` actually belongs under Reading!). |
+| **Settings → Writing** | Default Post Category, Default Post Format, Post via Email (optional), Update Services | ❌ Missing | P1 | `/py-admin/options-writing.py`. |
+| **Settings → Reading** | Homepage displays (Latest posts vs Static page + Posts page), Blog pages show at most N, Syndication feeds show N, Feed full text vs excerpt, Search engine visibility (`blog_public`) | ❌ Missing | P1 | `/py-admin/options-reading.py`. |
+| **Settings → Discussion** | Pingbacks/comments defaults, require name/email, require login, auto-close after N days, nested depth, comment pagination, email alerts, moderation queue, hold link threshold, disallowed keys, Avatars toggle/rating/default | ❌ Missing | P1 | `/py-admin/options-discussion.py`. |
+| **Settings → Media** | Thumbnail/Medium/Large dimensions + crop toggle, Organize uploads in `YYYY/MM` folders | ❌ Missing | P1 | `/py-admin/options-media.py`. |
+| **Settings → Permalinks** | Plain, Day & name, Month & name, Numeric, Post name, Custom structure, Category base, Tag base | ❌ Missing | P1 | `/py-admin/options-permalink.py` (requires Rewrite API). |
+| **Settings → Privacy** | Choose/create Privacy Policy page + built-in Privacy Policy guide generator | ❌ Missing | P2 | `/py-admin/options-privacy.py`. |
+| **Settings → Connectors** (WP 7.0) | Central provider API key/connector management for AI & external services | ❌ Missing | P3 | `/py-admin/options-connectors.py` (see Domain 19). |
+| **Settings API** (Developer) | `register_setting()`, `add_settings_section()`, `add_settings_field()`, automatic rendering/CSRF/sanitization | ❌ Missing | P2 | Reusable declarative framework in `modules/admin/settings.py`. |
+| **Dashboard Widgets API** | `wp_add_dashboard_widget()`, Welcome panel, collapsible/reorderable per-user layout, Site Health Status widget | 🟡 Partial | P2 | Dashboard cards are currently hardcoded in `templates/admin/index.html`. |
+| **Updates Center** | `/py-admin/update-core.py` (core/theme/plugin/translation updates, check now, auto-update toggles) | ❌ Missing | P2 | Ties into Domain 20 Updater. |
+| **Screen Options & Contextual Help Tabs** | Per-screen per-user columns, pagination count, view mode, inline help drawer | ❌ Missing | P2 | Persisted in `py_usermeta`. |
+| **Admin AJAX & Admin Post Handlers** | `admin-ajax.php` (`action` dispatch w/ auth + `nopriv` hooks) & `admin-post.php` | ❌ Missing | P2 | Standardized endpoints for plugins/themes without manually wiring routes. |
+| **Frontend Admin Toolbar (Admin Bar)** | Rendered on public pages for logged-in users (`show_admin_bar_front`), quick Edit Post/Page, Customize, New, Search | ❌ Missing | P2 | Currently top bar only appears inside `/py-admin/`. |
+| **DataViews & DataForm Admin UI** (WP 6.5–7.2) | Sortable/filterable table + grid + list views with persistent view configs & schema-driven forms | ❌ Missing | P3 | Modern replacement for legacy list tables. |
+| **Command Palette** (WP 6.3+) | `Ctrl+K` / `Cmd+K` quick-jump navigation & action runner across admin/editor | ❌ Missing | P3 | Lightweight JS overlay consuming a JSON command registry. |
+| **Maintenance Mode** | `py_options.maintenance` flag already seeded in `init_db.py`! Return `503` + `Retry-After` to visitors while allowing admins through | ✅ Implemented | P1 | Enforced via `_MaintenanceMiddleware` in `app.py` (smoke tested). |
+| **Editor Access & Capability Filtering in `/py-admin`** | Editors/Authors/Contributors access allowed screens; hide unauthorized sidebar links | 🔧 Misaligned | P1 | Currently `manage_users` blocks editors from dashboard/posts/media/comments (`PROJECT_AUDIT.md` H8). |
+| **Mobile-Responsive Admin Sidebar & Notices** | Dismissible notices, persistent per-user welcome/notice state, mobile drawer | 🟡 Partial | P2 | Basic CSS media query folds sidebar to 36px icons only. |
+
+---
+
+### Domain 10 — Tools, Site Health, Import/Export & Privacy/GDPR
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| **Site Health** | `/py-admin/site-health.py` — Status checks (Python version, DB version, HTTPS, debug mode, writable uploads, cron running, session store, security headers, outdated dependencies, REST health) + Debug Info copy-to-clipboard | ❌ Missing | P2 | Also back `/wp-site-health/v1/*` REST endpoints. |
+| **Export (WXR XML)** | `/py-admin/export.py` — Export all or filtered (posts/pages/CPTs by author, date, status, category) as WordPress eXtended RSS (WXR) XML | ❌ Missing | P2 | Enables bidirectional migration with real WordPress sites! |
+| **Import** | `/py-admin/import.py` — WXR XML importer (with author mapping & attachment download), RSS importer, Markdown/CSV importer | ❌ Missing | P2 | Huge practical win for migrating from WordPress to PyServer. |
+| **GDPR Export Personal Data** | `/py-admin/export-personal-data.py` (`user_request` CPT, `request-pending` email confirmation, ZIP/HTML report via hooks) | ❌ Missing | P2 | Uses `request-pending`, `request-confirmed`, `request-completed`, `request-failed`. |
+| **GDPR Erase Personal Data** | `/py-admin/erase-personal-data.py` (anonymize/erase user comments, meta, plugin data) | ❌ Missing | P2 | Hooks let plugins register exporters/erasers. |
+| **Available Tools / Converters** | Categories ↔ Tags converter + hookable plugin tool cards | 🟡 Stub | P2 | `tools.html` currently shows 2 static sentences. |
+| **Error Recovery & Safe Maintenance Page** | Custom `503` maintenance template during upgrades/migrations | ❌ Missing | P2 | Hook into `app.py` bootstrap and middleware. |
+
+---
+
+### Domain 11 — Complete REST API (`/wp/v2/*` & Core Namespaces)
+
+PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a self-documenting, schema-driven API under `/wp-json/`.
+
+| Namespace / Endpoint | Status | Priority | Notes |
+| --- | --- | --- | --- |
+| `/wp-json/` Discovery Index + JSON Schema (`OPTIONS`) | ❌ Missing | P2 | Return namespaces, routes, methods, arg schemas, site metadata. |
+| `/wp/v2/posts` & `/wp/v2/posts/<id>` (full filtering, `PATCH`, `_embed`, `_fields`, `context=edit/view/embed`, `X-WP-Total`, `X-WP-TotalPages`) | 🟡 Partial | P1 | Fix `do_PATCH`, `X-Session-Token`/App Passwords, draft leak, JSON validation, `status` cap checks (`PROJECT_AUDIT.md` H3–H5). |
+| `/wp/v2/posts/<id>/revisions` & `/autosaves` | ❌ Missing | P2 | Read/delete revisions; create/read autosaves. |
+| `/wp/v2/pages` & `/pages/<id>` (+ `/revisions`, `/autosaves`) | ❌ Missing | P1 | Full CRUD with hierarchy (`parent`, `menu_order`, `template`). |
+| `/wp/v2/media` & `/media/<id>` (multipart + `Content-Disposition` upload) | ❌ Missing | P1 | Upload, list, update alt/caption/meta, delete media via API. |
+| `/wp/v2/comments` & `/comments/<id>` | ❌ Missing | P1 | Create, list (filtered by post/status), moderate, delete. |
+| `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ❌ Missing | P1 | Full term CRUD & taxonomy discovery. |
+| `/wp/v2/users`, `/users/<id>`, `/users/me` | ❌ Missing | P1 | User management + safe public author listing. |
+| `/wp/v2/users/<id>/application-passwords` | ❌ Missing | P2 | Create/list/revoke Application Passwords. |
+| `/wp/v2/types`, `/wp/v2/statuses` | ❌ Missing | P2 | Post type and post status metadata discovery. |
+| `/wp/v2/settings` (GET + POST/PUT) | 🟡 Read-Only | P2 | Currently `GET /api/settings` only; no authenticated updates. |
+| `/wp/v2/themes`, `/wp/v2/plugins` | ❌ Missing | P2 | List/inspect/activate/install themes & plugins. |
+| `/wp/v2/search` (posts + pages + terms + CPTs, `type`/`subtype`) | 🟡 Partial | P1 | Currently searches published post titles/bodies only; escape LIKE `%`/`_`. |
+| `/wp/v2/menus`, `/menu-items`, `/menu-locations` | ❌ Missing | P2 | Classic menu API. |
+| `/wp/v2/sidebars`, `/widgets`, `/widget-types` | ❌ Missing | P2 | Widget API. |
+| `/wp/v2/blocks`, `/block-types`, `/block-patterns/patterns`, `/block-patterns/categories`, `/block-directory/search` | ❌ Missing | P3 | Block editor & patterns endpoints. |
+| `/wp/v2/templates`, `/template-parts`, `/navigation`, `/global-styles`, `/font-families`, `/font-collections` | ❌ Missing | P3 | Full Site Editing & Font Library APIs. |
+| `/wp/v2/batch/v1` | ❌ Missing | P3 | Multiple API requests in a single HTTP call. |
+| `/oembed/1.0/embed` & `/oembed/1.0/proxy` | ❌ Missing | P2 | oEmbed provider & proxy. |
+| `/wp-site-health/v1/*` | ❌ Missing | P2 | Site Health background tests API. |
+| `/wp-block-editor/v1/*` | ❌ Missing | P3 | Block editor helper endpoints (URL details, exports, nav fallback). |
+| `/wp-abilities/v1/*` | ❌ Missing | P3 | WP 6.9–7.1 Abilities API discovery & execution. |
+| REST Auth (Application Passwords, JWT/OAuth hook, CORS preflight `OPTIONS`) | ❌ Missing | P1 | Replace broken `X-Session-Token` docstring; add `do_OPTIONS` & configurable CORS. |
+
+---
+
+### Domain 12 — Permalinks, Syndication Feeds, Sitemaps & SEO
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Rewrite API & Customizable Permalinks | `add_rewrite_rule()`, `%year%/%monthnum%/%day%/%postname%`, `%category%/%postname%`, numeric, plain `?p=<id>` | ❌ Missing | P1 | Dynamic route matcher in `core/router.py` / `cms/routing/rewrites.py`. |
+| Canonical URL Redirects & Trailing-Slash Policy | `redirect_canonical()`, prevent duplicate URLs | ❌ Missing | P1 | Enforce consistent trailing slash and canonical `<link rel="canonical">`. |
+| Old-Slug Redirects (`_wp_old_slug`) | Automatic `301` redirect when a published post's slug changes | ❌ Missing | P1 | Prevents broken backlinks (pairs with fixing H6 slug mutation!). |
+| RSS 2.0, Atom, RDF & Comment Feeds | `/feed/`, `/feed/atom/`, `/feed/rdf/`, `/comments/feed/`, `/category/<slug>/feed/`, `/posts/<slug>/feed/`, `<link rel="alternate">` discovery | ❌ Missing | P1 | Pure stdlib `xml.etree.ElementTree` generator in `cms/feeds.py`; respect Reading settings (`posts_per_rss`, `rss_use_excerpt`). |
+| Native XML Sitemaps | `/wp-sitemap.xml` index + posts, pages, CPTs, taxonomies, users sub-sitemaps (auto-paginated at 2000 URLs) | ❌ Missing | P1 | Pure stdlib XML generator in `cms/sitemaps.py`; respects `blog_public`. |
+| Dynamic `robots.txt` | `/robots.txt` (includes `Sitemap:` URL, blocks `/py-admin/`, respects `blog_public=0`) | ❌ Missing | P1 | Small route in `app.py`. |
+| Author & Date Archives | `/author/<nicename>/`, `/2026/`, `/2026/12/`, `/2026/12/31/` | ❌ Missing | P1 | Paginated archive routes with template hierarchy lookup. |
+| Pretty Pagination URLs | `/posts/page/2/`, `/category/news/page/2/` (in addition to `?page=2`) | ❌ Missing | P2 | Handled via Rewrite API. |
+| SEO Meta Output | `<meta name="description">`, `meta_title` rendered in `<title>` (stored but **unused** right now!), OpenGraph (`og:*`), Twitter Cards, `rel=prev/next`, robots meta tags | 🟡 Schema Only | P1 | `meta_title` and `meta_desc` are saved on posts but neither theme renders them! |
+| Shortlink (`?p=<id>`) | `<link rel="shortlink">` + `302` redirect | ❌ Missing | P2 | Handy stable link per post. |
+
+---
+
+### Domain 13 — Background Jobs (Cron), Email & Outbound HTTP
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Task Scheduler (WP-Cron equivalent) | `wp_schedule_event()`, `wp_schedule_single_event()`, `wp_next_scheduled()`, `wp_unschedule_event()`, `DISABLE_WP_CRON`, `/py-cron.py` endpoint + DB-backed schedule option `cron` | ❌ Missing | P1 | Implement `blocks/cron.py` using daemon background thread or external CLI/HTTP trigger (safe lock to prevent double runs). Required for scheduled posts, trash purge, transient GC, update checks. |
+| Email API (`send_mail`) | `wp_mail()` wrapping SMTP (`smtplib` + TLS/SSL + env vars `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`), attachments, HTML/text multipart, pluggable `mail.send` hook | ❌ Missing | P1 | Needed for password reset, new user welcome, email verification, comment moderation, GDPR requests, and Recovery Mode. |
+| Outbound HTTP API | `wp_remote_get()` / `wp_remote_post()` wrapper (`urllib.request` with timeouts, TLS verification, user-agent, SSRF private-IP guard, proxy support, redirect caps) | ❌ Missing | P2 | Needed for oEmbed, update checks, Google Fonts, webhooks, AI Connectors. |
+
+---
+
+### Domain 14 — Caching, Performance & Search
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Transients API | `set_transient()`, `get_transient()`, `delete_transient()` with TTL expiry | ❌ Missing | P1 | Store in DB `py_options` (`_transient_*`) with auto-fallback to Object Cache backend. |
+| Object Cache API & Persistent Drop-In | `wp_cache_get/set/delete/flush`, group keys, pluggable Redis/Memcached backend | ❌ Missing | P2 | In-process LRU/TTL default + Redis drop-in option. |
+| Page Cache Integration Hooks | Early response cache hook (`advanced-cache.py`) + invalidation on post/option/theme change | ❌ Missing | P2 | Huge throughput boost on read-heavy traffic. |
+| Options Autoload Budgeting | Load `autoload='yes'` options once per request instead of N+1 `Setting.get_value()` DB queries! | 🟡 Schema Only | P1 | `autoload` column exists in `py_options`, yet PyServer runs a separate SQL query per option on every request. |
+| Full-Text Search (FTS) | SQLite FTS5 / MySQL `FULLTEXT` index, relevance ranking, search across posts + pages + CPTs + excerpts/terms | 🟡 Minimal | P2 | Current search runs two unindexed `LIKE '%q%'` queries on posts only. |
+| HTTP Caching & Compression | `ETag`, `Last-Modified`, `If-Modified-Since` → `304`, `Cache-Control` tuning, Gzip/Brotli response compression, static asset `?ver=` cache-busting | ❌ Missing | P2 | `serve_upload` sets `Cache-Control: public, max-age=3600` only; HTML/CSS/JS have none. |
+| Image Lazy Loading & Priority Hints | `loading="lazy"`, `decoding="async"`, `fetchpriority="high"` on LCP hero image | ❌ Missing | P2 | Apply in content/media rendering helpers. |
+| Enqueue Scripts & Styles Registry | `wp_enqueue_script()`, `wp_enqueue_style()`, dependency ordering, footer vs head placement, deduplication, inline scripts/data | ❌ Missing | P1 | Needed once themes and plugins load JS/CSS without colliding. |
+
+---
+
+### Domain 15 — Security, Hardening & Recovery Mode
+
+*(See [PROJECT_AUDIT.md](PROJECT_AUDIT.md) for bugs in existing code: C1–C5, H3–H5, H9, M3–M5, M9–M10.)*
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Action-Scoped Nonces | `wp_create_nonce($action)` / `wp_verify_nonce()` (expiring, per-user, per-action, GET action URLs) | 🟡 Partial | P1 | PyServer has a single static session-long `csrf_token` shared across all actions, and none for anonymous forms. |
+| Anonymous Auth Form CSRF | Nonce/double-submit cookie on `/login`, `/py-login`, `/register` | ✅ Implemented | P0 | `pycsrf` double-submit cookie added (`STRICT_ANON_CSRF` supported for hard enforcement; smoke tested). |
+| Rate Limiting & Brute-Force Protection | Login/reset/API/comment throttling + temporary lockout | ❌ Missing | P1 | Especially important with 600k PBKDF2 iterations per login attempt. |
+| Two-Factor Authentication (2FA) | TOTP / WebAuthn / backup codes (plug-in/core hookable) | ❌ Missing | P2 | Hook into `auth.login.allowed` on `/py-login` (and unified `/login`). |
+| Recovery Mode (Fatal Error Handler) | Catch unhandled theme/plugin crashes, pause offending extension, email admin signed Recovery Mode login link | ❌ Missing | P2 | Essential once plugins are added. |
+| Security Response Headers | `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` (when HTTPS) | 🟡 Partial | P1 | `nosniff`, `SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, and conditional `HSTS` added in `blocks/middleware.py` (smoke tested); CSP still pending. |
+| HTTPS / `Secure` Cookie Auto-Detection | Respect TLS / `X-Forwarded-Proto: https` for `pysess` & `pyflash` cookies | 🟡 Partial | P1 | Implemented in `SessionStore.make_cookie()` + `issue_anon_csrf()` via `SECURE_COOKIES` (`auto`/`true`/`false`); `pyflash` still pending. |
+| Filesystem Abstraction & Safe Writes | `WP_Filesystem`, atomic temp-file writes, safe unzip with real byte-count cap | 🟡 Partial | P2 | `installer._write_config` is atomic; `theme_editor` and `_save_upload` aren't. |
+| Safe Template Sandbox Option / Trust Model | Restrict or disable arbitrary Python `exec()` in templates/themes where untrusted admins exist | ❌ Missing | P1 | Current `theme.py` & `TemplateEngine` run with full `__builtins__`. |
+| Persistent Server-Side Session Store | DB / Redis session storage (survives restarts, multi-worker safe) | ❌ Missing | P1 | Current `sessions._store` is in-memory only. |
+| Audit / Security Event Log | Track logins, failed logins, role changes, password resets, plugin/theme edits & activations | ❌ Missing | P2 | Extend `blocks/logger.py` + optional DB table `py_audit_log`. |
+| Subresource Integrity / Checksums & Package Signing | Verify core/theme/plugin update zip SHA-256 & signatures | ❌ Missing | P2 | Required before building auto-updates. |
+| `WP_DEBUG` / `WP_DEBUG_LOG` / `WP_DEBUG_DISPLAY` parity | Structured env flags hiding stack traces & raw exceptions in production | ✅ Implemented | P0 | `config.DEBUG` gates escaped error details in `core/router.py`; full traceback always logged (smoke tested). |
+
+---
+
+### Domain 16 — Internationalization (i18n), Localization (l10n) & Accessibility
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Translation API (`gettext` / JSON catalogs) | `__()`, `_e()`, `_n()`, `_x()`, `load_textdomain()`, `.mo`/`.l10n.php` equivalents | ❌ Missing | P2 | Python stdlib `gettext` or fast JSON catalog loader (`blocks/i18n.py`). |
+| Site & Per-User Locale Switching | `WPLANG` / `locale` usermeta + language pack installer | ❌ Missing | P2 | Add to General Settings and Profile. |
+| RTL (Right-to-Left) CSS Support | `is_rtl()`, `dir="rtl"`, mirrored admin/theme stylesheets | ❌ Missing | P2 | Switch `<html dir="rtl">` and load RTL overrides automatically. |
+| Timezone-Aware Dates & Locale Formats | `timezone_string` / `gmt_offset`, `date_format`, `time_format`, `start_of_week`, `zoneinfo` | ❌ Missing | P1 | Replace deprecated naive `datetime.utcnow()` with `datetime.now(timezone.utc)` + `zoneinfo` display formatting. |
+| Accessibility (WCAG 2.1 AA) | Skip-to-content links, ARIA landmarks/roles, screen-reader-text helpers, keyboard focus traps on modals, color contrast checks, `wp-a11y-speak` live regions, reduced-motion CSS | ❌ Missing | P2 | Audit admin panel, Customizer, and both bundled themes. |
+
+---
+
+### Domain 17 — Database Layer, Metadata API & Migrations
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Unified Metadata API | `add_metadata`, `get_metadata`, `update_metadata`, `delete_metadata` for `post`, `user`, `comment`, `term` | ✅ Implemented | P1 | Added `database/meta.py` (smoke tested; UI/REST integration pending). |
+| Schema Versioning & Upgrade Runner | `db_version` option, incremental migrations (version N → N+1), `dbDelta` equivalent | 🟡 Partial | P1 | `init_db.py` runs ad-hoc `ALTER TABLE` checks on every startup; add versioned migrations table/option. |
+| Safe Parameterized MySQL Translation & Identifier Whitelisting | `$wpdb->prepare()` without global regex/replace mangling | ✅ Implemented | P1 | Literal-safe `_translate_mysql_sql()` + `_check_ident()` added in `database/orm.py` (smoke tested). |
+| Transactions & Context Manager (`with db.transaction():`) | `START TRANSACTION` / `COMMIT` / `ROLLBACK` | ✅ Implemented | P1 | Thread-local nested `transaction()` context manager added in `database/orm.py` (smoke tested). |
+| Relations / Joins / `OR` / `NOT` / Subquery / `meta_query` / `tax_query` | `WP_Query`, `WP_Meta_Query`, `WP_Tax_Query`, `WP_Date_Query` | ❌ Missing | P1 | `QuerySet` only supports flat `AND` clauses on single table columns. |
+| Connection Pooling & Reconnect Handling | Handle MySQL "server has gone away" (idle timeout) & concurrent threads | 🟡 Partial | P1 | `_Pool` keeps a single MySQL connection per DB without locking cursor execution across threads or auto-reconnecting. |
+| Query Profiling & Slow-Query Logger (`SAVEQUERIES`) | Optional dev query count/timing debug bar | ❌ Missing | P3 | Helpful for catching N+1 queries (e.g., `Setting.get_value()`). |
+| `db.backup` / `db.restore` utilities | SQL dump / import helper | ❌ Missing | P2 | Integrates with CLI (`pywp`). |
+| Database Repair / Optimize Screen | `wp-admin/maint/repair.php` (`WP_ALLOW_REPAIR`) | ❌ Missing | P3 | Integrity check, orphaned meta cleanup, `ANALYZE`/`OPTIMIZE`. |
+
+---
+
+### Domain 18 — Multisite (Network) Architecture
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| Network Database Tables | `py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups` | ❌ Missing | P4 | Global network tables alongside per-site prefixed tables (`py_<blog_id>_posts`, etc.). |
+| Site Resolution Middleware | Subdomain (`site1.example.com`) & Subdirectory (`/site1/`) + custom domain mapping | ❌ Missing | P4 | Route request context to correct `blog_id` DB prefix & upload folder (`/uploads/sites/<id>/`). |
+| Super Admin Role & Network Admin UI | `/py-admin/network/` (`sites`, `users`, `themes`, `plugins`, `settings`, `updates`) | ❌ Missing | P4 | Manage network-enabled themes/plugins, new sites, quotas, signup rules. |
+| User/Site Signup & Activation Flow | `wp-signup.php`, `wp-activate.php` | ❌ Missing | P4 | Uses `py_signups` and Mail API. |
+| Cross-Site Switching API | `switch_to_blog()` / `restore_current_blog()` | ❌ Missing | P4 | Context manager in Python (`with switch_site(blog_id):`). |
+
+---
+
+### Domain 19 — AI Readiness & Modern WordPress 6.5–7.2 APIs
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| **Abilities API** (WP 6.9–7.1) | Standardized registry declaring site capabilities/actions with typed JSON input/output schemas, permission callbacks, PHP/JS/REST discovery (`/wp-abilities/v1/*`), MCP-adapter readiness | ❌ Missing | P3 | Great fit for Python (dataclasses / Pydantic-style validation + hook registry) to expose CMS actions to agents & automation cleanly. |
+| **WP AI Client & Connectors API** (WP 7.0) | Provider-agnostic LLM abstraction (OpenAI, Anthropic, Google, local) + **Settings → Connectors** central key store | ❌ Missing | P3 | Optional plugin/core module with encrypted credential storage. |
+| **HTML API** (WP 6.2–6.7+) | Streaming spec-compliant HTML Tag/HTML Processor (`WP_HTML_Tag_Processor`) for safe markup mutations without brittle regex | ❌ Missing | P3 | Currently `appearance.py` uses `output.lower().find("</head>")` string slicing! |
+| **Script Modules & Import Maps** (WP 6.5+) | Native ES Module dependency graph & `<script type="importmap">` output | ❌ Missing | P3 | Pairs with Interactivity API. |
+| **Core Bundled Default Block Theme** | Full modern block theme (equivalent to Twenty Twenty-Five / WP 7.2 *Ipsum*) | ❌ Missing | P3 | Upgrade/add a modern polished accessible default theme. |
+
+---
+
+### Domain 20 — Developer Tooling, Updates, Production Server & Legacy Compatibility
+
+| Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
+| --- | --- | --- | --- | --- |
+| **Production WSGI/ASGI Server Support** | Apache/Nginx + PHP-FPM | 🟡 Partial | P1 | Switched to `ThreadingHTTPServer`, added `do_PATCH`/`do_HEAD`/`do_OPTIONS`, `Content-Length` cap (`413`), and `create_wsgi_app()` / `app.wsgi_app` (smoke tested). |
+| **CLI Tool (`pywp`)** | WP-CLI (`wp core`, `wp db`, `wp user`, `wp post`, `wp term`, `wp option`, `wp plugin`, `wp theme`, `wp cron`, `wp cache`, `wp rewrite`, `wp search-replace`, `wp export/import`, `wp maintenance-mode`) | ❌ Missing | P2 | `argparse`/`click`-free stdlib CLI module (`python -m cli ...`) for automation & ops. |
+| **Core / Theme / Plugin Updater & Rollback** | Update checker API, checksum verification, backup-before-update, automatic rollback on error, auto-update toggle | ❌ Missing | P2 | Safe file swap + `maintenance` flag during upgrades. |
+| **Safe Config Editor / Constants** | `wp-config-sample.php` / environment secrets / salts / secret key generation | 🟡 Partial | P1 | Add `SECRET_KEY` for signed cookies/tokens/encrypted connector secrets. |
+| **Automated Test Isolation & CI Matrix** | PHPUnit + Playwright E2E + MySQL/MariaDB matrix | 🟡 Partial | P1 | Fix `test_includes.py`; stop `test_final.py` from writing into `themes/default/assets/style.css`; add live MySQL CI tests & API/security/admin coverage. |
+| **Logging & Observability** | `debug.log` rotation, structured errors | 🟡 Partial | P2 | Add log rotation (`RotatingFileHandler`), fix 5xx level (`ERROR` not `WARNING`), load `.env` before reading `LOG_LEVEL`/`LOG_FILE`. |
+| **Link Manager (Blogroll)** | `wp_links` table (legacy WP feature, hidden by default since WP 3.5) | 🟡 Schema Only | P4 | Optional admin UI/API or deprecate if not needed. |
+| **XML-RPC Server** | `xmlrpc.php` (MetaWeblog/Blogger/WordPress API) | ❌ Missing | P4 | Legacy remote publishing protocol; skip or keep strictly **disabled by default** for security (REST API + Application Passwords replace it). |
+
+---
+
+## 3. Recommended Phased Python Implementation Roadmap
+
+Building full WordPress parity all at once is massive. The sequence below orders dependencies cleanly so each phase ships a coherent, testable milestone:
+
+### Phase 0 — Stabilize & Secure Existing Baseline (1–2 weeks)
+- Fix all **P0** items in [PROJECT_AUDIT.md](PROJECT_AUDIT.md): draft page leak, `TemplateEngine` path traversal, XSS in `500` handler, `user_url` validation, anonymous auth CSRF, failing `test_includes.py`, `templates/layout.html` `extra_styles`/`extra_css` mismatch, dead links, `ThemeLoader.switch()` duplicate hooks, `InstallerRouter` `.env` check, and `core/response.py` native binary bodies.
+- Move from single-threaded `HTTPServer` to `ThreadingHTTPServer` + expose a WSGI adapter; add `do_PATCH`, `do_HEAD`, `do_OPTIONS`; add `Content-Length` cap and security headers.
+- Replace `datetime.utcnow()` with timezone-aware UTC; add `SECRET_KEY`; add DB-backed session store & `autoload` options cache.
+- Clean up `pyserver.db-shm`/`pyserver.db-wal`, `modules/posts/model.py`, and isolate test writes.
+
+### Phase 1 — Core Content & Data Foundations (3–4 weeks)
+- Fix `cms/content/service.py` (preserve slug on title edit, clean revision snapshots, page/CPT revisions, "Save draft" vs "Save changes", `maintenance` mode enforcement).
+- Unified Metadata API (`database/meta.py`) + transactions + safe MySQL prepared-SQL adapter + `db_version` incremental migrations.
+- Complete **Roles & Capabilities** (`author`, `contributor`, `subscriber`, object-level `meta_cap` ownership checks, admin user create/delete/reassign) + fix `/py-admin` editor access & unify `/login` / `/py-login`.
+- Full **Content Lifecycle** (`future`, `pending`, `private`, `trash` + restore/purge, `auto-draft`, password-protected, sticky, page hierarchy, Featured Image, Custom Fields UI, bulk actions, Quick Edit, SQL pagination/filtering).
+- Full **Taxonomies** (`category`, `post_tag`, custom taxonomies CRUD, assignment UI, archive pages, term meta).
+- **Rich Content Pipeline**: safe HTML sanitizer (KSES equivalent), Shortcode API, `wpautop`, rich-text/Markdown editor, `meta_title`/`meta_desc` rendering.
+
+### Phase 2 — Interactive CMS, Media, Email & Discovery (3–4 weeks)
+- **Comments System**: public submission, threaded replies, moderation queue (Approve/Pending/Spam/Trash/Reply/Edit), spam rules, rate limit, email notifications.
+- **Media Pipeline**: `YYYY/MM` folders, Pillow thumbnail/medium/large + WebP/AVIF + `srcset`, metadata editor (alt/caption/desc), magic-byte validation, reusable media picker modal, image crop/rotate editor, bulk actions.
+- **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)**: password reset, email verification, scheduled `future` post publishing, 30-day trash purge, transient GC.
+- **Rewrite API & Discovery**: Permalink settings, canonical redirects, `_wp_old_slug` `301`, RSS/Atom/RDF/comment feeds, XML sitemaps, `robots.txt`, Author/Date archives.
+- **Complete Settings Screens**: General, Writing, Reading, Discussion, Media, Permalinks, Privacy + `Settings API` + `Enqueue` script/style registry.
+- **Bundled Theme Parity**: dedicated `single.html`, `page.html`, `archive.html`, `search.html` (with form!), `404.html`, footer menu, sidebar widgets, `header_text`, Dashboard/Admin links.
+
+### Phase 3 — Extensibility, Operations & Complete REST API (3–4 weeks)
+- **Plugin System**: `plugins/`, lifecycle hooks, zip installer, Plugin File Editor, `mu-plugins/`, drop-ins, `DISALLOW_FILE_MODS`, Recovery Mode.
+- **Complete REST API (`/wp-json/wp/v2/*`)**: discovery index, JSON schemas, pages, media, comments, categories, tags, taxonomies, users, revisions, autosaves, menus, widgets, settings write, batching, Application Passwords, CORS.
+- **Tools & Compliance**: Site Health (+ REST), WXR XML Export & Import (real WP interoperability!), Categories↔Tags converter, GDPR Personal Data Export/Erase.
+- **Transients & Object Cache (Redis drop-in)**, HTTP `ETag`/`304`/Gzip, FTS search (FTS5 / MySQL `FULLTEXT`).
+- **Customizer Upgrades & Navigation/Widgets Depth**: nested menus, built-in widgets, live preview of all settings, preview inactive themes, changesets/drafts.
+- **CLI (`pywp`)**, **i18n/l10n** (`gettext`/JSON + RTL + `zoneinfo`), **2FA**, **Audit Log**, **bcrypt `$wp$2y$`** WP 6.8+ import compatibility.
+
+### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 Parity (4–8+ weeks)
+- Block serialization parser & registry (pure-Python block registration mirroring WP 7.0), core block library, pattern categories & synced patterns.
+- `theme.json` design tokens, Global Styles (with responsive controls & form styling), Site Editor (Templates & Template Parts), Font Library.
+- HTML API streaming processor, Interactivity API, Block Bindings API, Script Modules / Import Maps.
+- DataViews / DataForm admin screens, Entity Fields/Actions API, Command Palette, Admin SVG Icon API, editorial Notes & reactions, `/random/`.
+- **Abilities API** (`/wp-abilities/v1/*` + MCP adapter) & **AI Client / Connectors API** (`Settings → Connectors`).
+
+### Phase 5 — Optional Network & Legacy Features
+- **Multisite Network** (`py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups`, Super Admin, domain mapping, site signup/activation).
+- **Links Manager** (`py_links` UI) and optional **XML-RPC** (disabled by default).

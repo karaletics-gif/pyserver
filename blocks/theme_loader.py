@@ -383,7 +383,7 @@ class ThemeLoader:
         Load and activate a theme.
 
         1. Load the theme directory.
-        2. Execute theme.py in a sandboxed namespace.
+        2. Execute theme.py in a trusted Python namespace (NOT sandboxed).
         3. Fire "theme.activated" hook.
         4. Store as active theme.
         """
@@ -429,7 +429,8 @@ class ThemeLoader:
 
     def _execute_functions(self, theme: Theme) -> None:
         """
-        Execute theme.py inside a controlled namespace.
+        Execute theme.py inside a dedicated module namespace.
+        Note: theme.py runs trusted Python with full __builtins__ (not sandboxed).
 
         The namespace exposes:
           hooks    – HookRegistry (global, shared)
@@ -519,16 +520,13 @@ class ThemeLoader:
         try:
             return self.activate(slug)
         except ThemeError:
-            # Restore hooks to pre-switch state
+            # Restore hooks exactly as they were before the failed switch (no re-activation,
+            # which would duplicate already-restored hooks).
+            self.hooks._hooks.clear()
             self.hooks._hooks.update(hooks_backup)
+            self.hooks._filters.clear()
             self.hooks._filters.update(filter_backup)
-            # Re-activate previous theme to keep the site running
-            if previous_slug and previous_slug != slug:
-                self._registry.pop(previous_slug, None)
-                try:
-                    self.activate(previous_slug)
-                except ThemeError:
-                    pass
+            self._apply_core()
             raise
 
     # ── Static asset serving ──────────────────────────────────────────────────
@@ -575,72 +573,86 @@ class ThemeLoader:
         and existing slugs are rejected.
         """
         try:
-            archive = zipfile.ZipFile(io.BytesIO(data))
+            archive_ctx = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile:
             raise ThemeError("The uploaded file is not a valid zip archive.")
-        members = [m for m in archive.infolist() if not m.filename.startswith("__MACOSX/")]
-        if not members or len(members) > MAX_ZIP_FILES:
-            raise ThemeError("The archive is empty or contains too many files.")
-        if sum(m.file_size for m in members) > MAX_ZIP_UNPACKED:
-            raise ThemeError("The archive is too large when unpacked.")
-        for m in members:
-            name = m.filename
-            clean = posixpath.normpath(name)
-            if (name.startswith(("/", "\\")) or "\\" in name or ":" in name.split("/")[0]
-                    or clean == ".." or clean.startswith("../")):
-                raise ThemeError(f"Unsafe path in archive: {name}")
-            if (m.external_attr >> 16) & 0o170000 == 0o120000:
-                raise ThemeError(f"Symbolic links are not allowed: {name}")
-
-        names = [m.filename for m in members]
-        tops = {n.split("/")[0] for n in names if n.strip("/")}
-        if len(tops) == 1 and f"{next(iter(tops))}/theme.py" in names:
-            prefix, base = next(iter(tops)) + "/", next(iter(tops))
-        elif "theme.py" in names:
-            prefix, base = "", fallback_name
-        else:
-            raise ThemeError("theme.py was not found. A theme needs theme.py and index.html.")
-        slug = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-_")[:64]
-        if not _SLUG_RE.match(slug):
-            raise ThemeError("The theme folder name is not valid.")
-
-        source = archive.read(prefix + "theme.py").decode("utf-8", errors="replace")
-        try:
-            compile(source, "theme.py", "exec")
-        except SyntaxError as exc:
-            raise ThemeError(f"theme.py has a syntax error: {exc}")
-        if not _PARENT_RE.search(source) and (prefix + "index.html") not in names:
-            raise ThemeError("index.html was not found in the theme.")
-        dest = os.path.join(self.themes_dir, slug)
-        if os.path.exists(dest):
-            raise ThemeError(f"Theme '{slug}' is already installed.")
-
-        os.makedirs(self.themes_dir, exist_ok=True)
-        staging = tempfile.mkdtemp(prefix=".install-", dir=self.themes_dir)
-        try:
+        with archive_ctx as archive:
+            members = [m for m in archive.infolist() if not m.filename.startswith("__MACOSX/")]
+            if not members or len(members) > MAX_ZIP_FILES:
+                raise ThemeError("The archive is empty or contains too many files.")
+            if sum(m.file_size for m in members) > MAX_ZIP_UNPACKED:
+                raise ThemeError("The archive is too large when unpacked.")
             for m in members:
-                if not m.filename.startswith(prefix) or m.filename.endswith("/"):
-                    continue
-                target = os.path.abspath(os.path.join(staging, m.filename[len(prefix):]))
-                if not target.startswith(os.path.abspath(staging) + os.sep):
-                    raise ThemeError(f"Unsafe path in archive: {m.filename}")
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                with archive.open(m) as src, open(target, "wb") as out:
-                    shutil.copyfileobj(src, out)
-            os.replace(staging, dest)
-        except Exception:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+                name = m.filename
+                clean = posixpath.normpath(name)
+                if (name.startswith(("/", "\\")) or "\\" in name or ":" in name.split("/")[0]
+                        or clean == ".." or clean.startswith("../")):
+                    raise ThemeError(f"Unsafe path in archive: {name}")
+                if (m.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ThemeError(f"Symbolic links are not allowed: {name}")
+
+            names = [m.filename for m in members]
+            tops = {n.split("/")[0] for n in names if n.strip("/")}
+            if len(tops) == 1 and f"{next(iter(tops))}/theme.py" in names:
+                prefix, base = next(iter(tops)) + "/", next(iter(tops))
+            elif "theme.py" in names:
+                prefix, base = "", fallback_name
+            else:
+                raise ThemeError("theme.py was not found. A theme needs theme.py and index.html.")
+            slug = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-_")[:64]
+            if not _SLUG_RE.match(slug):
+                raise ThemeError("The theme folder name is not valid.")
+
+            source = archive.read(prefix + "theme.py").decode("utf-8", errors="replace")
+            try:
+                compile(source, "theme.py", "exec")
+            except SyntaxError as exc:
+                raise ThemeError(f"theme.py has a syntax error: {exc}")
+            if not _PARENT_RE.search(source) and (prefix + "index.html") not in names:
+                raise ThemeError("index.html was not found in the theme.")
+            dest = os.path.join(self.themes_dir, slug)
+            if os.path.exists(dest):
+                raise ThemeError(f"Theme '{slug}' is already installed.")
+
+            os.makedirs(self.themes_dir, exist_ok=True)
+            staging = tempfile.mkdtemp(prefix=".install-", dir=self.themes_dir)
+            try:
+                written_total = 0
+                for m in members:
+                    if not m.filename.startswith(prefix) or m.filename.endswith("/"):
+                        continue
+                    target = os.path.abspath(os.path.join(staging, m.filename[len(prefix):]))
+                    if not target.startswith(os.path.abspath(staging) + os.sep):
+                        raise ThemeError(f"Unsafe path in archive: {m.filename}")
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with archive.open(m) as src, open(target, "wb") as out:
+                        while True:
+                            chunk = src.read(65536)
+                            if not chunk:
+                                break
+                            written_total += len(chunk)
+                            if written_total > MAX_ZIP_UNPACKED:
+                                raise ThemeError("The archive is too large when unpacked.")
+                            out.write(chunk)
+                os.replace(staging, dest)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
         self._registry.pop(slug, None)
         return slug
 
     def delete_theme(self, slug: str) -> None:
-        """Delete an installed theme; the active theme and its parent cannot be removed."""
+        """Delete an installed theme; the active theme, its parent, or any parent of a child theme cannot be removed."""
         if slug not in self.discover():
             raise ThemeError("That theme is not installed.")
         active = self._active
         if active and slug in (active.slug, active.parent_slug):
             raise ThemeError("The active theme (or its parent) cannot be deleted.")
+        children = self.children_of(slug)
+        if children:
+            raise ThemeError(
+                f"Cannot delete '{slug}' while child theme(s) depend on it: {', '.join(children)}."
+            )
         shutil.rmtree(os.path.join(self.themes_dir, slug))
         shutil.rmtree(os.path.join(self.cache_dir, slug), ignore_errors=True)
         self._registry.pop(slug, None)

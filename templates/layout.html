@@ -9,6 +9,7 @@
     :root {
       --bg:      #0f0f1a;
       --surface: #1a1a2e;
+      --card:    #16213e;
       --border:  #2a2a4a;
       --text:    #e0e0e0;
       --muted:   #888;
@@ -24,10 +25,24 @@
     th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border) }
     th    { color: var(--muted); font-weight: 600; font-size: .85rem; text-transform: uppercase; letter-spacing: .06em }
     .badge { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: .75rem; font-weight: 600 }
-    .badge-ok   { background: #1a3a1a; color: var(--ok) }
-    .badge-warn { background: #3a2a0a; color: var(--warn) }
+    .badge-ok, .badge-green { background: #1a3a1a; color: var(--ok) }
+    .badge-warn, .badge-yellow { background: #3a2a0a; color: var(--warn) }
+    .badge-blue { background: #1a2d4a; color: #6ab0ff }
     .badge-muted { background: var(--surface); color: var(--muted) }
+    .btn { display: inline-block; background: var(--accent); color: #fff; padding: 9px 16px; border-radius: 6px; font-weight: 600; border: 1px solid var(--accent); cursor: pointer }
+    .btn:hover { opacity: .92; text-decoration: none }
+    .btn-ghost { background: transparent; color: var(--text); border-color: var(--border) }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent) }
+    .form-group { margin-bottom: 16px }
+    .form-group label { display: block; font-size: .88rem; margin-bottom: 6px; color: var(--muted) }
+    input[type=text], input[type=email], input[type=password], input[type=url], input[type=search], select, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit }
+    button[type=submit] { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer }
+    button[type=submit]:hover { opacity: .92 }
+    .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: .9rem }
+    .flash-error { background: #3a1a1f; border: 1px solid #e94560; color: #ffb3bf }
+    .flash-ok { background: #1a3a1a; border: 1px solid var(--ok); color: var(--ok) }
     <?py block "extra_styles": ?><?py endblock ?>
+    <?py block "extra_css": ?><?py endblock ?>
   </style>
   <?py block "head": ?><?py endblock ?>
 </head>

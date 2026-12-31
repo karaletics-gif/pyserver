@@ -84,8 +84,11 @@ def _post_to_dict_full(post) -> dict:
 
 # ── Route registration ────────────────────────────────────────────────────────
 
-def register_api_routes(router: Router) -> None:
+def register_api_routes(router: Router, loader=None) -> None:
     """Call once from app.py to mount all /api/* routes."""
+
+    def _escape_like(term: str) -> str:
+        return term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
     # ── Health ────────────────────────────────────────────────────────────────
 
@@ -97,10 +100,16 @@ def register_api_routes(router: Router) -> None:
             db_ok = True
         except Exception:
             db_ok = False
+        active_theme = "unknown"
+        if loader is not None:
+            try:
+                active_theme = loader.active.slug
+            except Exception:
+                active_theme = "unknown"
         return Response.json({
             "status":    "ok" if db_ok else "degraded",
             "db":        "ok" if db_ok else "error",
-            "theme":     request.headers.get("X-Active-Theme", "unknown"),
+            "theme":     active_theme,
         })
 
     # ── Settings (public) ─────────────────────────────────────────────────────
@@ -127,19 +136,19 @@ def register_api_routes(router: Router) -> None:
         except ValueError:
             return _json_err("Invalid page or per_page parameter.", "INVALID_PARAM")
 
-        # Authenticated users can see their own drafts
+        # Only users with write_post may query draft/archived/all posts
         status = "published"
-        if request.is_authenticated:
-            status_param = request.query_string.get("status", "published")
-            if status_param in ("draft", "published", "archived", "all"):
-                status = status_param if status_param != "all" else None
-
         author_id = None
         if request.query_string.get("author_id"):
             try:
                 author_id = int(request.query_string["author_id"])
             except ValueError:
-                pass
+                return _json_err("Invalid author_id parameter.", "INVALID_PARAM")
+
+        if request.is_authenticated and can(request.user, "write_post"):
+            status_param = request.query_string.get("status", "published")
+            if status_param in ("draft", "published", "archived", "all"):
+                status = status_param if status_param != "all" else None
 
         posts, total = list_posts(
             status=status,
@@ -171,7 +180,7 @@ def register_api_routes(router: Router) -> None:
         except NotFoundError:
             return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
 
-        if not post.is_published and not request.is_authenticated:
+        if not post.is_published and not can(request.user, "write_post"):
             return _json_err("Post not found.", "NOT_FOUND", 404)
 
         return Response.json({"data": _post_to_dict_full(post)})
@@ -182,17 +191,25 @@ def register_api_routes(router: Router) -> None:
         if err := _require_auth(request):     return err
         if err := _require_cap(request, "write_post"): return err
 
-        body = request.json or {}
-        title = str(body.get("title", "")).strip()
-        text  = str(body.get("body",  "")).strip()
+        raw = request.json
+        if raw is None:
+            body = {}
+        elif not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        else:
+            body = raw
 
-        if not title:
+        raw_title = body.get("title")
+        raw_text  = body.get("body")
+        if not isinstance(raw_title, str) or not raw_title.strip():
             return _json_err("'title' is required.", "VALIDATION_ERROR")
-        if not text:
+        if not isinstance(raw_text, str) or not raw_text.strip():
             return _json_err("'body' is required.",  "VALIDATION_ERROR")
+        title = raw_title.strip()
+        text  = raw_text.strip()
 
         status = body.get("status", "draft")
-        if status == "published" and not can(request.user, "publish_post"):
+        if status in ("published", "archived") and not can(request.user, "publish_post"):
             status = "draft"
 
         try:
@@ -201,10 +218,10 @@ def register_api_routes(router: Router) -> None:
                 body       = text,
                 author_id  = request.user.id,
                 slug       = body.get("slug") or None,
-                excerpt    = body.get("excerpt", ""),
+                excerpt    = body.get("excerpt", "") if isinstance(body.get("excerpt", ""), str) else "",
                 status     = status,
-                meta_title = body.get("meta_title", ""),
-                meta_desc  = body.get("meta_desc",  ""),
+                meta_title = body.get("meta_title", "") if isinstance(body.get("meta_title", ""), str) else "",
+                meta_desc  = body.get("meta_desc",  "") if isinstance(body.get("meta_desc",  ""), str) else "",
             )
         except ValidationError as e:
             return _json_err(str(e), "VALIDATION_ERROR")
@@ -222,23 +239,34 @@ def register_api_routes(router: Router) -> None:
         except NotFoundError:
             return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
 
-        body = request.json or {}
+        raw = request.json
+        if raw is None:
+            body = {}
+        elif not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        else:
+            body = raw
+
         new_status = body.get("status")
-        if new_status == "published" and not can(request.user, "publish_post"):
-            return _json_err("Requires publish_post capability.", "FORBIDDEN", 403)
+        if new_status is not None and new_status != post.status:
+            if not can(request.user, "publish_post"):
+                return _json_err("Requires publish_post capability.", "FORBIDDEN", 403)
 
         try:
+            title_arg = body.get("title")
+            body_arg  = body.get("body")
+            slug_arg  = body.get("slug")
             post = update_post(
                 post.id,
                 changed_by  = request.user.id,
-                title       = body.get("title")      or None,
-                body        = body.get("body")        or None,
-                slug        = body.get("slug")        or None,
-                excerpt     = body.get("excerpt"),
-                meta_title  = body.get("meta_title"),
-                meta_desc   = body.get("meta_desc"),
+                title       = title_arg if isinstance(title_arg, str) and title_arg.strip() else None,
+                body        = body_arg  if isinstance(body_arg,  str) and body_arg.strip()  else None,
+                slug        = slug_arg  if isinstance(slug_arg,  str) and slug_arg.strip()  else None,
+                excerpt     = body.get("excerpt") if isinstance(body.get("excerpt"), str) else None,
+                meta_title  = body.get("meta_title") if isinstance(body.get("meta_title"), str) else None,
+                meta_desc   = body.get("meta_desc") if isinstance(body.get("meta_desc"), str) else None,
                 status      = new_status,
-                change_note = body.get("change_note", "API update"),
+                change_note = body.get("change_note", "API update") if isinstance(body.get("change_note"), str) else "API update",
             )
         except ValidationError as e:
             return _json_err(str(e), "VALIDATION_ERROR")
@@ -267,38 +295,21 @@ def register_api_routes(router: Router) -> None:
         if len(q) < 2:
             return _json_err("Query must be at least 2 characters.", "INVALID_PARAM")
 
-        from database.orm import QuerySet
+        from database.orm import QuerySet, get_connection
         from cms.content.models import Post
 
-        results = (
-            QuerySet(Post)
-            .filter(content_type="post", status="published")
-            .filter(title__like=f"%{q}%")
-            .order_by("-published_at")
-            .limit(20)
-            .all()
-        )
-
-        # Also search body (simple, no FTS index)
-        body_results = (
-            QuerySet(Post)
-            .filter(content_type="post", status="published")
-            .filter(body__like=f"%{q}%")
-            .order_by("-published_at")
-            .limit(20)
-            .all()
-        )
-
-        # Merge and deduplicate by id
-        seen = set()
-        combined = []
-        for p in results + body_results:
-            if p.id not in seen:
-                seen.add(p.id)
-                combined.append(p)
+        pattern = f"%{_escape_like(q)}%"
+        rows = get_connection().execute(
+            f'SELECT * FROM "{Post._table}" '
+            "WHERE content_type = 'post' AND status = 'published' "
+            "AND (title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!') "
+            "ORDER BY published_at DESC LIMIT 20",
+            (pattern, pattern),
+        ).fetchall()
+        combined = [Post._from_row(r) for r in rows]
 
         return Response.json({
             "query":   q,
             "total":   len(combined),
-            "data":    [_post_to_dict(p) for p in combined[:20]],
+            "data":    [_post_to_dict(p) for p in combined],
         })

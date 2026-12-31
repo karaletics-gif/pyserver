@@ -16,14 +16,14 @@ from core import config
 from core.request import Request
 from core.response import Response
 from cms.content.service import (
-    NotFoundError, ValidationError, create_page, delete_post as svc_delete_post,
+    NotFoundError, ValidationError, create_page, update_page, delete_post as svc_delete_post,
 )
 from cms.content.slugs import slugify, unique_slug
-from cms.content.models import Post
+from cms.content.models import Post, PostRevision
 from cms.content.post_types import format_url, get_post_type, get_post_types
 from cms.settings.model import Setting
 from cms.users.model import User
-from database.orm import QuerySet
+from database.orm import QuerySet, _utc_now
 from database.py_schema import Comment
 from modules.admin.menu import build_bar, build_menu, type_key, type_urls
 from modules.auth.permissions import ROLE_HIERARCHY, can, require_capability
@@ -46,7 +46,7 @@ def url(page: str, **params) -> str:
 
 
 def _now() -> str:
-    return datetime.utcnow().isoformat(sep=" ", timespec="seconds")
+    return _utc_now()
 
 
 def register_admin_routes(router, render, flash_redirect, loader) -> None:
@@ -130,7 +130,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             return _list_action(request, post_type)
 
         status = request.query_string.get("post_status", "")
-        if status not in ("published", "draft"):
+        if status not in ("published", "draft", "archived"):
             status = ""
         search = request.query_string.get("s", "").strip()
         try:
@@ -143,6 +143,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             "": base.count(),
             "published": QuerySet(Post).filter(content_type=post_type, status="published").count(),
             "draft": QuerySet(Post).filter(content_type=post_type, status="draft").count(),
+            "archived": QuerySet(Post).filter(content_type=post_type, status="archived").count(),
         }
         query = QuerySet(Post).filter(content_type=post_type)
         if status:
@@ -183,6 +184,8 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                  "url": link(post_status="published"), "current": status == "published"},
                 {"label": "Draft", "count": counts["draft"],
                  "url": link(post_status="draft"), "current": status == "draft"},
+                {"label": "Archived", "count": counts["archived"],
+                 "url": link(post_status="archived"), "current": status == "archived"},
             ],
             paged=paged, pages=pages,
             prev_url=link(post_status=status, s=search, paged=paged - 1) if paged > 1 else "",
@@ -242,7 +245,9 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                     content_type=post_type, author_id=request.user.id,
                     status="published" if publish else "draft",
                     published_at=_now() if publish else None,
+                    revision=1,
                 )
+                PostRevision.snapshot(created, changed_by=request.user.id, note=f"{config_type['singular']} created")
             return flash_redirect(
                 url("post", post=created.id), f"{config_type['singular']} saved.", "ok")
         except (ValidationError, ValueError) as exc:
@@ -267,17 +272,32 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         title = form.get("title", "").strip()
         if not title:
             return _editor(request, post_type, item, form, "A title is required.", "all")
-        item.title = title
-        item.body = form.get("body", "").strip()
-        item.slug = unique_slug(form.get("slug", "").strip() or title, table="posts", exclude_id=item.id)
         action = form.get("action")
+        new_status = None
         if can(request.user, "publish_post"):
             if action == "publish":
-                item.status = "published"
-                item.published_at = item.published_at or _now()
-            elif action == "unpublish":
-                item.status = "draft"
-        item.save()
+                new_status = "published"
+            elif action in ("unpublish", "draft"):
+                new_status = "draft"
+        explicit_slug = form.get("slug", "").strip() or None
+        if post_type == "page":
+            update_page(
+                item.id, changed_by=request.user.id,
+                title=title, body=form.get("body", "").strip(),
+                slug=explicit_slug, status=new_status,
+            )
+        else:
+            item.title = title
+            item.body = form.get("body", "").strip()
+            if explicit_slug:
+                item.slug = unique_slug(explicit_slug, table="posts", exclude_id=item.id)
+            if new_status is not None:
+                item.status = new_status
+                if new_status == "published" and not item.published_at:
+                    item.published_at = _now()
+            item.revision = (item.revision or 1) + 1
+            item.save()
+            PostRevision.snapshot(item, changed_by=request.user.id, note=f"{types[post_type]['singular']} updated")
         return flash_redirect(url("post", post=item.id), f"{types[post_type]['singular']} updated.", "ok")
 
     # ── Media library ────────────────────────────────────────────────────────
@@ -287,8 +307,9 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     def media_library(request: Request) -> Response:
         if request.method == "POST":
             if request.form.get("action") == "delete":
-                _delete_media(request.form.get("id", ""))
-                return flash_redirect(url("upload"), "Media file deleted.", "ok")
+                if _delete_media(request.form.get("id", "")):
+                    return flash_redirect(url("upload"), "Media file deleted.", "ok")
+                return flash_redirect(url("upload"), "Media file not found.", "err")
             return Response.redirect(url("upload"))
         search = request.query_string.get("s", "").strip().lower()
         items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
@@ -332,16 +353,17 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             guid=f"{UPLOAD_URL}/{stored}",
         )
 
-    def _delete_media(raw_id: str) -> None:
+    def _delete_media(raw_id: str) -> bool:
         try:
             item = QuerySet(Post).filter(content_type="attachment").get(id=int(raw_id))
         except (ValueError, Post.DoesNotExist):
-            return
+            return False
         stored = Path(item.guid).name
         target = config.UPLOAD_DIR / stored
         if target.is_file() and target.parent == config.UPLOAD_DIR:
             target.unlink()
         item.delete()
+        return True
 
     @router.get(f"{UPLOAD_URL}/<filename>")
     def serve_upload(request: Request, filename: str) -> Response:
@@ -351,8 +373,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         if name != filename or not mime or not target.is_file():
             return Response.not_found()
         data = target.read_bytes()
-        response = Response(status=200, content_type=mime)
-        response._raw_bytes = data
+        response = Response.bytes(data, content_type=mime, status=200)
         response.set_header("X-Content-Type-Options", "nosniff")
         response.set_header("Cache-Control", "public, max-age=3600")
         return response

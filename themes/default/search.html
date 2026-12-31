@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search · <?= site_name ?></title>
+  <style>
+    body { max-width: 900px; margin: 0 auto; padding: 24px; color: #202b30; background: #f3f6f4; font: 16px/1.6 Georgia, serif }
+    header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0; flex-wrap: wrap }
+    footer { margin-top: 48px; border-top: 1px solid #cbd5d2; border-bottom: 0 }
+    a { color: #176b58 }
+    article { border-bottom: 1px solid #cbd5d2; padding: 18px 0 }
+    .search-form { display: flex; gap: 8px; margin: 18px 0 24px }
+    .search-form input { flex: 1; padding: 9px 12px; border: 1px solid #aab8b4; font: inherit }
+    .search-form button { padding: 9px 16px; cursor: pointer }
+    .footer-nav { display: flex; gap: 14px; flex-wrap: wrap }
+  </style>
+  <?=! theme_head ?>
+</head>
+<body class="<?= theme_body_class ?>">
+<header>
+  <a href="/"><?py if header_logo: ?><img src="<?= header_logo ?>" alt="<?= site_name ?>" style="max-height:48px;vertical-align:middle"><?py else: ?><strong><?= site_name ?></strong><?py end ?></a>
+  <nav><?py if menus.get("primary"): ?><?py for m in menus["primary"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a> <?py end ?><?py else: ?><a href="/posts">Posts</a> · <a href="/search">Search</a><?py end ?></nav>
+</header>
+<main>
+  <h1>Search</h1>
+  <form class="search-form" method="GET" action="/search">
+    <input type="search" name="q" value="<?= query or '' ?>" placeholder="Search published posts..." aria-label="Search">
+    <button type="submit">Search</button>
+  </form>
+  <?py if query and len(query) < 2: ?>
+    <p>Please enter at least 2 characters.</p>
+  <?py elif query: ?>
+    <p><?= len(results) ?> result(s) for “<?= query ?>”.</p>
+    <?py if results: ?>
+      <?py for result in results: ?>
+        <article><h2><a href="/posts/<?= result.slug ?>"><?= result.title ?></a></h2><p><?= result.display_excerpt ?></p></article>
+      <?py end ?>
+    <?py else: ?>
+      <p>No results found.</p>
+    <?py end ?>
+  <?py else: ?>
+    <p>Enter a keyword above to search published posts.</p>
+  <?py end ?>
+</main>
+<footer>
+  <span class="py-copyright"><?= copyright_text or (site_name + " · Built with pure Python") ?></span>
+  <?py if menus.get("footer"): ?><nav class="footer-nav"><?py for m in menus["footer"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a><?py end ?></nav><?py end ?>
+  <?=! theme_footer ?>
+</footer>
+</body>
+</html>

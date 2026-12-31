@@ -88,7 +88,7 @@ def login(email: str, password: str, request=None) -> tuple[User, str]:
     email = (email or "").strip().lower()
 
     try:
-        user = QuerySet(User).filter(email=email).get(email=email)
+        user = QuerySet(User).get(email=email)
     except (User.DoesNotExist, User.MultipleObjectsReturned):
         # Constant-time: always hash even if no user found
         hash_password("dummy_constant_time_work")
@@ -219,10 +219,7 @@ def update_role(
     user.role = new_role
     user.save()
 
-    # Update any live sessions
-    with sessions._lock:
-        for data in sessions._store.values():
-            if data.get("user_id") == user_id:
-                data["role"] = new_role
+    # Update any live sessions via public SessionStore method
+    sessions.update_for_user(user_id, role=new_role)
 
     return user

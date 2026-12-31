@@ -19,9 +19,9 @@ def minimal_context(ctx: dict) -> dict:
     ctx.setdefault("site_name",    site_name)
     ctx.setdefault("site_tagline", settings.get_value("site_tagline", "") if settings else "")
     ctx.setdefault("nav_links",    [
-        ("Home",  "/"),
-        ("Blog",  "/posts"),
-        ("About", "/about"),
+        ("Home",   "/"),
+        ("Posts",  "/posts"),
+        ("Search", "/search"),
     ])
     ctx.setdefault("footer_links", [("Home", "/"), ("Login", "/login")])
     ctx.setdefault("current_user", None)

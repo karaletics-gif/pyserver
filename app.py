@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from core import config
 
 _CONFIG_PATH = str(config.CONFIG_PATH)
-if __name__ == "__main__" and not config.SQLITE_PATH and not os.path.isfile(_CONFIG_PATH):
+if __name__ == "__main__" and not config.SQLITE_PATH and not os.path.isfile(_CONFIG_PATH) and not config.db_config():
     from core.server import Server
     from database.installer import InstallerRouter
 
@@ -41,7 +41,7 @@ from cookie.hooks         import HookRegistry, hooks
 from blocks.theme_loader  import ThemeLoader, ThemeError
 from cookie.template_engine import TemplateEngine
 from blocks.flash         import set_flash, inject_flash, clear_flash
-from blocks.csrf          import csrf_token_for, validate_csrf, CSRFError
+from blocks.csrf          import csrf_token_for, issue_anon_csrf, validate_csrf, CSRFError
 from blocks.logger        import get_logger
 
 log = get_logger("app")
@@ -69,7 +69,7 @@ from cms.content.service import (
     delete_post as svc_delete_post,
     restore_revision, NotFoundError, ValidationError,
 )
-from database.orm import QuerySet
+from database.orm import QuerySet, get_connection
 
 # ── Theme system ──────────────────────────────────────────────────────────────
 THEMES_DIR = os.path.join(os.path.dirname(__file__), "themes")
@@ -136,39 +136,27 @@ _MIME = {"css":"text/css","js":"application/javascript","svg":"image/svg+xml",
          "png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg",
          "ico":"image/x-icon","woff2":"font/woff2","woff":"font/woff"}
 
-@router.get("/themes/<slug>/assets/<filename>")
+@router.get("/themes/<slug>/assets/<path:filename>")
 def theme_asset(request: Request, slug: str, filename: str) -> Response:
     data = loader.serve_asset(slug, filename)
     if data is None: return Response.not_found()
     ext  = filename.rsplit(".", 1)[-1].lower()
     mime = _MIME.get(ext, "application/octet-stream")
-    resp = Response(status=200, content_type=mime)
     if mime.startswith("text") or mime == "image/svg+xml":
-        resp.body = data.decode("utf-8", errors="replace")
-    else:
-        resp._raw_bytes = data
-    return resp
-
-# Patch encode for binary assets
-_orig_encode = Response.encode
-def _encode_with_raw(self):
-    if hasattr(self, "_raw_bytes"):
-        reason  = self.STATUS_MESSAGES.get(self.status, "Unknown")
-        headers = {"Content-Type": self.content_type,
-                   "Content-Length": str(len(self._raw_bytes)), **self.headers}
-        return self.status, reason, headers, self._raw_bytes
-    return _orig_encode(self)
-Response.encode = _encode_with_raw
+        return Response(body=data.decode("utf-8", errors="replace"), status=200, content_type=mime)
+    return Response.bytes(data, content_type=mime, status=200)
 
 # ── Public themed routes ──────────────────────────────────────────────────────
 
 @router.get("/")
 def home(request: Request) -> Response:
-    posts, total = list_posts(status="published", per_page=6)
+    per_page = 6
+    posts, total = list_posts(status="published", per_page=per_page)
+    pages = (total + per_page - 1) // per_page if total else 0
     html = theme_render("index", request, {
         "posts": posts, "total_posts": total,
-        "current_page": 1, "per_page": 6, "total_pages": None,
-        "prev_page": None, "next_page": None,
+        "current_page": 1, "per_page": per_page, "total_pages": pages,
+        "prev_page": None, "next_page": 2 if pages > 1 else None,
     })
     resp = Response.html(html)
     clear_flash(resp)
@@ -176,10 +164,16 @@ def home(request: Request) -> Response:
 
 @router.get("/posts")
 def post_list(request: Request) -> Response:
-    page     = max(1, int(request.query_string.get("page", "1")))
-    per_page = int(Setting.get_value("posts_per_page", "10"))
+    try:
+        page = max(1, int(request.query_string.get("page", "1")))
+    except ValueError:
+        page = 1
+    try:
+        per_page = max(1, min(100, int(Setting.get_value("posts_per_page", "10"))))
+    except (TypeError, ValueError):
+        per_page = 10
     posts, total = list_posts(status="published", page=page, per_page=per_page)
-    pages = (total + per_page - 1) // per_page
+    pages = (total + per_page - 1) // per_page if total else 0
     html  = theme_render("index", request, {
         "posts": posts, "total_posts": total,
         "current_page": page, "per_page": per_page, "total_pages": pages,
@@ -194,20 +188,17 @@ def search(request: Request) -> Response:
     q = request.query_string.get("q", "").strip()
     results, total = [], 0
     if len(q) >= 2:
-        title_matches = (QuerySet(Post)
-                         .filter(content_type="post", status="published")
-                         .filter(title__like=f"%{q}%")
-                         .order_by("-created_at").limit(20).all())
-        body_matches  = (QuerySet(Post)
-                         .filter(content_type="post", status="published")
-                         .filter(body__like=f"%{q}%")
-                         .order_by("-created_at").limit(20).all())
-        seen = set()
-        for p in title_matches + body_matches:
-            if p.id not in seen:
-                seen.add(p.id); results.append(p)
+        escaped = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        pattern = f"%{escaped}%"
+        rows = get_connection().execute(
+            f'SELECT * FROM "{Post._table}" '
+            "WHERE content_type = 'post' AND status = 'published' "
+            "AND (title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!') "
+            "ORDER BY created_at DESC LIMIT 20",
+            (pattern, pattern),
+        ).fetchall()
+        results = [Post._from_row(r) for r in rows]
         total = len(results)
-        results = results[:20]
     html = theme_render("search", request, {"query": q, "results": results, "total": total})
     return Response.html(html)
 
@@ -253,28 +244,31 @@ def edit_post(request: Request, slug: str) -> Response:
     try:
         post = get_post_by_slug(slug)
     except NotFoundError:
-        return Response.html(loader.render_404({"current_user": request.user}), status=404)
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
 
     if request.method == "GET":
-        flash = get_revisions(post.id)   # just to check
-        ctx   = _editor_ctx(request, post=post, editing=True)
-        # Read flash from cookie
+        ctx = _editor_ctx(request, post=post, editing=True)
         from blocks.flash import get_flash as _gf
         f = _gf(request)
         if f and f["kind"] == "ok": ctx["flash_ok"] = f["message"]
+        if f and f["kind"] == "err": ctx["error"] = f["message"]
         resp = Response.html(theme_render("editor", request, ctx))
         clear_flash(resp)
         return resp
 
     action = request.form.get("action", "save")
     new_status = None
-    if action == "publish"   and can(request.user,"publish_post"):  new_status = "published"
-    elif action == "unpublish" and can(request.user,"publish_post"): new_status = "draft"
+    if action == "publish" and can(request.user, "publish_post"):
+        new_status = "published"
+    elif action in ("unpublish", "draft") and can(request.user, "publish_post"):
+        new_status = "draft"
+    submitted_title = request.form.get("title", "").strip()
+    submitted_body  = request.form.get("body", "").strip()
     try:
         post = update_post(
             post.id, changed_by=request.user.id,
-            title      = request.form.get("title","").strip() or None,
-            body       = request.form.get("body", "").strip() or None,
+            title      = submitted_title or None,
+            body       = submitted_body or None,
             slug       = request.form.get("slug", "").strip() or None,
             excerpt    = request.form.get("excerpt","").strip(),
             meta_title = request.form.get("meta_title","").strip(),
@@ -284,7 +278,10 @@ def edit_post(request: Request, slug: str) -> Response:
         )
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:
-        ctx = _editor_ctx(request, post=post, editing=True, error=str(e))
+        ctx = _editor_ctx(
+            request, post=post, editing=True, error=str(e),
+            form_title=submitted_title, form_body=submitted_body,
+        )
         return Response.html(theme_render("editor", request, ctx))
 
 @router.post("/posts/<slug>/delete")
@@ -293,9 +290,9 @@ def delete_post_route(request: Request, slug: str) -> Response:
     try:
         post = get_post_by_slug(slug)
         svc_delete_post(post.id)
+        return _redirect_with_flash("/dashboard", "Post deleted.")
     except NotFoundError:
-        pass
-    return _redirect_with_flash("/dashboard", "Post deleted.")
+        return _redirect_with_flash("/dashboard", "Post not found.", "err")
 
 @router.post("/posts/<slug>/restore")
 @require_capability("write_post")
@@ -305,8 +302,8 @@ def restore_revision_route(request: Request, slug: str) -> Response:
         rev_no   = int(request.form.get("revision", 0))
         restored = restore_revision(post.id, rev_no, restored_by=request.user.id)
         return _redirect_with_flash(f"/posts/{restored.slug}/edit", f"Restored to revision {rev_no}.")
-    except Exception:
-        return Response.redirect(f"/posts/{slug}/edit")
+    except Exception as exc:
+        return _redirect_with_flash(f"/posts/{slug}/edit", f"Could not restore revision: {exc}", "err")
 
 # ── Post / page view (must come after specific routes) ───────────────────────
 
@@ -314,13 +311,17 @@ def restore_revision_route(request: Request, slug: str) -> Response:
 def single_post(request: Request, slug: str) -> Response:
     try:
         post = get_post_by_slug(slug)
-        if not post.is_published and not request.is_authenticated:
-            return Response.redirect("/login")
-        post.increment_views()
+        if not post.is_published:
+            if not request.is_authenticated:
+                return Response.redirect("/login")
+            if not can(request.user, "write_post") and post.author_id != request.user.id:
+                return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
+        else:
+            post.increment_views()
         html = theme_render("single", request, {"post": post})
         return Response.html(html)
     except NotFoundError:
-        html = loader.render_404({"current_user": request.user})
+        html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)
 
 @router.get("/content/<post_type>/<slug>")
@@ -330,18 +331,20 @@ def custom_type_view(request: Request, post_type: str, slug: str) -> Response:
     item = None
     if config_type and config_type["public"] and not config_type["builtin"]:
         item = QuerySet(Post).filter(content_type=post_type, slug=slug).first()
-    if item is None or (item.status != "published" and not request.is_authenticated):
-        return Response.html(loader.render_404({"current_user": request.user}), status=404)
+    if item is None or (item.status != "published" and not can(request.user, "write_post")):
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
     return Response.html(theme_render("single", request, {"post": item}))
 
 @router.get("/pages/<slug>")
 def cms_page(request: Request, slug: str) -> Response:
     try:
         page = get_page_by_slug(slug)
+        if not page.is_published and not can(request.user, "write_post"):
+            return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
         html = theme_render("page", request, {"page": page})
         return Response.html(html)
     except NotFoundError:
-        html = loader.render_404({"current_user": request.user})
+        html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -350,7 +353,10 @@ def cms_page(request: Request, slug: str) -> Response:
 def login_page(request: Request) -> Response:
     if request.user: return Response.redirect("/dashboard")
     if request.method == "GET":
-        return Response.html(admin_render("login.html", request, {"prefill_email": ""}))
+        resp = Response.html("")
+        tok = issue_anon_csrf(request, resp)
+        resp.body = admin_render("login.html", request, {"prefill_email": "", "csrf_token": tok})
+        return resp
     email = request.form.get("email", "")
     try:
         user, token = auth_login(email, request.form.get("password",""))
@@ -358,15 +364,18 @@ def login_page(request: Request) -> Response:
         return Response.html(admin_render("login.html", request,
                                           {"error": str(e), "prefill_email": email}))
     resp = Response.redirect("/dashboard")
-    resp.set_cookie(sessions.make_cookie(token))
+    resp.set_cookie(sessions.make_cookie(token, request=request))
     return resp
 
 @router.any("/register")
 def register_page(request: Request) -> Response:
     if request.user: return Response.redirect("/dashboard")
     if request.method == "GET":
-        return Response.html(admin_render("register.html", request,
-                                          {"prefill_name":"","prefill_email":""}))
+        resp = Response.html("")
+        tok = issue_anon_csrf(request, resp)
+        resp.body = admin_render("register.html", request,
+                                 {"prefill_name": "", "prefill_email": "", "csrf_token": tok})
+        return resp
     name  = request.form.get("name","")
     email = request.form.get("email","")
     pw    = request.form.get("password","")
@@ -382,7 +391,7 @@ def register_page(request: Request) -> Response:
                                            "prefill_email": email,
                                            "allow_weak_password": request.form.get("allow_weak_password") == "1"}))
     resp = Response.redirect("/dashboard")
-    resp.set_cookie(sessions.make_cookie(token))
+    resp.set_cookie(sessions.make_cookie(token, request=request))
     return resp
 
 @router.post("/logout")
@@ -473,6 +482,11 @@ def admin_edit_user(request: Request, uid: str) -> Response:
         colors = {"fresh", "light", "blue", "coffee", "ectoplasm", "midnight", "ocean", "sunrise"}
         if not error and color not in colors:
             error = "Choose a valid admin color scheme."
+        from modules.admin.customizer import clean_url
+        raw_url = request.form.get("user_url", "").strip()
+        safe_url = clean_url(raw_url)
+        if not error and safe_url is None:
+            error = "Website URL must start with /, http://, or https://."
         if not error:
             user.first_name = request.form.get("first_name", "").strip()
             user.last_name = request.form.get("last_name", "").strip()
@@ -480,7 +494,7 @@ def admin_edit_user(request: Request, uid: str) -> Response:
             user.display_name = request.form.get("display_name", "").strip() or user.nickname
             user.name = user.display_name
             user.email = email
-            user.user_url = request.form.get("user_url", "").strip()
+            user.user_url = safe_url or ""
             user.bio = request.form.get("bio", "").strip()
             user.rich_editing = int(request.form.get("disable_visual_editor") != "1")
             user.admin_color_scheme = color
@@ -499,17 +513,19 @@ def admin_edit_user(request: Request, uid: str) -> Response:
             ("midnight", "Midnight"), ("ocean", "Ocean"), ("sunrise", "Sunrise"),
         ],
     }))
-    if saved:
-        set_flash(response, "User profile updated.", "ok")
     return response
 
 @router.post("/admin/users/<uid>/role")
 @require_capability("manage_roles")
 def admin_change_role(request: Request, uid: str) -> Response:
     try:
-        update_role(int(uid), request.form.get("role",""), changed_by=request.user)
+        target_id = int(uid)
+        new_role = request.form.get("role", "")
+        if target_id == request.user.id and new_role != "admin":
+            return _redirect_with_flash("/py-admin/users.py", "You cannot remove your own admin role.", "err")
+        update_role(target_id, new_role, changed_by=request.user)
         return _redirect_with_flash("/py-admin/users.py", "Role updated.")
-    except AuthError as e:
+    except (ValueError, AuthError) as e:
         return _redirect_with_flash("/py-admin/users.py", str(e), "err")
 
 @router.post("/admin/users/<uid>/toggle")
@@ -517,18 +533,29 @@ def admin_change_role(request: Request, uid: str) -> Response:
 def admin_toggle_user(request: Request, uid: str) -> Response:
     try:
         u = QuerySet(User).get(id=int(uid))
+        if u.id == request.user.id and u.active:
+            return _redirect_with_flash("/py-admin/users.py", "You cannot deactivate your own account.", "err")
         u.active = 0 if u.active else 1
         u.save()
         if not u.active: sessions.delete_for_user(u.id)
         msg = f"User '{u.name}' {'activated' if u.active else 'deactivated'}."
     except Exception as e:
-        msg = str(e)
+        return _redirect_with_flash("/py-admin/users.py", str(e), "err")
     return _redirect_with_flash("/py-admin/users.py", msg)
 
 @router.post("/admin/settings")
 @require_capability("manage_settings")
 def admin_save_settings(request: Request) -> Response:
-    for key in ("site_name","site_tagline","posts_per_page"):
+    ppp = request.form.get("posts_per_page")
+    if ppp is not None:
+        try:
+            ppp_int = int(ppp.strip())
+            if not 1 <= ppp_int <= 100:
+                raise ValueError()
+        except ValueError:
+            return _redirect_with_flash("/py-admin/options-general.py", "Posts per page must be a number between 1 and 100.", "err")
+        Setting.set_value("posts_per_page", str(ppp_int))
+    for key in ("site_name", "site_tagline"):
         val = request.form.get(key)
         if val is not None: Setting.set_value(key, val.strip())
     return _redirect_with_flash("/py-admin/options-general.py", "Settings saved.")
@@ -546,15 +573,40 @@ def admin_switch_theme(request: Request) -> Response:
 
 # ── JSON API ──────────────────────────────────────────────────────────────────
 from modules.api.routes import register_api_routes
-register_api_routes(router)
+register_api_routes(router, loader=loader)
 
-# ── Middleware with logging ───────────────────────────────────────────────────
+# ── Middleware with maintenance mode + logging ────────────────────────────────
 
 from blocks.middleware import LoggingMiddleware
 
-auth   = AuthMiddleware(router)
+class _MaintenanceMiddleware:
+    """Return 503 to non-admin visitors when py_options.maintenance is true."""
+    _BYPASS_PREFIXES = ("/login", "/py-login", "/logout", "/api/health", "/py-admin/assets/")
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+
+    def dispatch(self, request: Request) -> Response:
+        maint = str(Setting.get_value("maintenance", "false") or "").lower() in ("1", "true", "yes")
+        if maint and not request.is_admin and not request.path.startswith(self._BYPASS_PREFIXES):
+            resp = Response.html(
+                "<!doctype html><html><head><meta charset='utf-8'><title>Maintenance</title></head>"
+                "<body style='font-family:sans-serif;max-width:560px;margin:80px auto;padding:20px'>"
+                "<h1>Briefly unavailable for scheduled maintenance</h1>"
+                "<p>Please check back in a few minutes.</p></body></html>",
+                status=503,
+            )
+            resp.set_header("Retry-After", "300")
+            return resp
+        return self._inner.dispatch(request)
+
+auth   = AuthMiddleware(_MaintenanceMiddleware(router))
 logged = LoggingMiddleware(auth)
 server = Server(logged, host=config.HOST, port=config.PORT)
+
+def wsgi_app(environ, start_response):
+    from core.server import create_wsgi_app
+    return create_wsgi_app(logged)(environ, start_response)
 
 if __name__ == "__main__":
     server.serve()

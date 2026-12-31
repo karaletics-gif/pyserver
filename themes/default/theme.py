@@ -15,7 +15,7 @@ Available globals (injected by ThemeLoader):
 THEME_NAME        = "Default"
 THEME_VERSION     = "1.0.0"
 THEME_AUTHOR      = "PyServer"
-THEME_DESCRIPTION = "The default dark theme for PyServer."
+THEME_DESCRIPTION = "The default clean light theme for PyServer."
 THEME_URL         = "https://github.com/example/pyserver"
 
 # ── Global context: injected into every template ──────────────────────────────
@@ -41,8 +41,8 @@ def _build_nav():
     """Build the primary navigation link list."""
     return [
         ("Home",     "/",         "always"),
-        ("Blog",     "/blog",     "always"),
-        ("About",    "/about",    "always"),
+        ("Posts",    "/posts",    "always"),
+        ("Search",   "/search",   "always"),
         ("Dashboard","/dashboard","auth"),
         ("Admin",    "/py-admin", "admin"),
     ]

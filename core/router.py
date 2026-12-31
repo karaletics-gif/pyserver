@@ -1,5 +1,7 @@
+import html as _html
 import re
 from typing import Callable
+from core import config
 from core.request import Request
 from core.response import Response
 
@@ -53,8 +55,17 @@ class Router:
                 try:
                     return handler(request, **kwargs)
                 except Exception as exc:
+                    from blocks.logger import get_logger
+                    get_logger("router").exception(
+                        f"Unhandled error in {request.method} {request.path}"
+                    )
+                    detail = (
+                        f"<pre>{_html.escape(str(exc))}</pre>"
+                        if config.DEBUG else
+                        "<p>An unexpected error occurred.</p>"
+                    )
                     return Response.html(
-                        f"<h1>500 – Internal Server Error</h1><pre>{exc}</pre>",
+                        f"<h1>500 – Internal Server Error</h1>{detail}",
                         status=500,
                     )
         return Response.method_not_allowed() if path_matched else Response.not_found()
@@ -63,23 +74,21 @@ class Router:
 
     @staticmethod
     def _compile(path: str) -> tuple[re.Pattern, list[str]]:
-        """Convert '/user/<name>' → regex pattern + param name list."""
+        """
+        Convert '/user/<name>' or '/assets/<path:file>' → regex pattern + param names.
+        """
         param_names: list[str] = []
-        # Replace <param> with a named capture group
-        def replacer(m):
-            param_names.append(m.group(1))
-            return r"([^/]+)"
-
-        regex = re.sub(r"<([^>]+)>", replacer, re.escape(path).replace(r"\<", "<").replace(r"\>", ">"))
-        # re.escape escapes angle brackets in some versions – undo that
-        regex = path  # simpler: build from scratch
-        param_names.clear()
         parts = re.split(r"(<[^>]+>)", path)
         regex_parts = []
         for part in parts:
             if part.startswith("<") and part.endswith(">"):
-                param_names.append(part[1:-1])
-                regex_parts.append(r"([^/]+)")
+                token = part[1:-1]
+                if token.startswith("path:"):
+                    param_names.append(token[5:])
+                    regex_parts.append(r"(.+)")
+                else:
+                    param_names.append(token)
+                    regex_parts.append(r"([^/]+)")
             else:
                 regex_parts.append(re.escape(part))
         return re.compile("".join(regex_parts)), param_names

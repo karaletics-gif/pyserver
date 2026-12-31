@@ -28,10 +28,7 @@ Public API
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
-
-from database.orm          import QuerySet
+from database.orm          import QuerySet, _utc_now
 from cms.content.models import Post, PostRevision
 from cms.content.slugs  import unique_slug
 
@@ -93,10 +90,11 @@ def _validate_status(status: str) -> None:
         raise ValidationError(f"Invalid status {status!r}. Must be one of {valid}.")
 
 
-def _bump_revision(post: Post, changed_by: int, note: str = "") -> None:
-    """Snapshot current state, then increment the revision counter."""
-    PostRevision.snapshot(post, changed_by=changed_by, note=note)
+def _bump_and_snapshot(post: Post, changed_by: int, note: str = "") -> PostRevision:
+    """Increment revision counter, persist *post*, and snapshot the resulting state."""
     post.revision = (post.revision or 1) + 1
+    post.save()
+    return PostRevision.snapshot(post, changed_by=changed_by, note=note)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -137,10 +135,7 @@ def create_post(
     _validate_status(status)
 
     final_slug   = _resolve_slug(title, slug)
-    published_at = (
-        datetime.utcnow().isoformat(sep=" ", timespec="seconds")
-        if status == "published" else None
-    )
+    published_at = _utc_now() if status == "published" else None
 
     post = Post.objects.create(
         title        = title.strip(),
@@ -185,8 +180,7 @@ def update_post(
     if status is not None:
         _validate_status(status)
 
-    # Snapshot before mutation
-    _bump_revision(post, changed_by=changed_by, note=change_note or "Updated")
+    was_published = post.is_published
 
     # Apply changes
     if title is not None:
@@ -200,21 +194,19 @@ def update_post(
     if meta_desc is not None:
         post.meta_desc  = meta_desc
 
-    # Slug: regenerate if title changed and no explicit slug given,
-    # or use the explicit slug if provided
-    if slug is not None or title is not None:
-        post.slug = _resolve_slug(
-            title or post.title,
-            slug,
-            exclude_id=post.id,
-        )
+    # Preserve live URLs on published posts unless slug is explicitly changed;
+    # drafts may still refresh their slug when title changes.
+    if slug is not None:
+        post.slug = _resolve_slug(title or post.title, slug, exclude_id=post.id)
+    elif title is not None and not was_published:
+        post.slug = _resolve_slug(title, None, exclude_id=post.id)
 
     if status is not None and status != post.status:
         post.status = status
         if status == "published" and not post.published_at:
-            post.published_at = datetime.utcnow().isoformat(sep=" ", timespec="seconds")
+            post.published_at = _utc_now()
 
-    post.save()
+    _bump_and_snapshot(post, changed_by=changed_by, note=change_note or "Updated")
     return post
 
 
@@ -238,15 +230,20 @@ def publish_post(post_id: int, published_by: int) -> Post:
     post = _get_post_or_raise(post_id)
     if post.is_published:
         return post   # idempotent
-    _bump_revision(post, changed_by=published_by, note="Published")
-    post.publish()
+    post.status = "published"
+    if not post.published_at:
+        post.published_at = _utc_now()
+    _bump_and_snapshot(post, changed_by=published_by, note="Published")
     return post
 
 
-def unpublish_post(post_id: int) -> Post:
-    """Revert a published post to 'draft'."""
+def unpublish_post(post_id: int, changed_by: int | None = None) -> Post:
+    """Revert a published post to 'draft', recording a revision."""
     post = _get_post_or_raise(post_id)
-    post.unpublish()
+    if not post.is_published:
+        return post
+    post.status = "draft"
+    _bump_and_snapshot(post, changed_by=changed_by or post.author_id, note="Unpublished")
     return post
 
 
@@ -280,6 +277,8 @@ def list_posts(
     if author_id:
         qs = qs.filter(author_id=author_id)
 
+    page = max(1, int(page))
+    per_page = max(1, int(per_page))
     total  = qs.count()
     offset = (page - 1) * per_page
     posts  = qs.order_by("-created_at").limit(per_page).offset(offset).all()
@@ -306,10 +305,7 @@ def create_page(
     _validate_status(status)
 
     final_slug   = _resolve_slug(title, slug)
-    published_at = (
-        datetime.utcnow().isoformat(sep=" ", timespec="seconds")
-        if status == "published" else None
-    )
+    published_at = _utc_now() if status == "published" else None
 
     page = Post.objects.create(
         title        = title.strip(),
@@ -340,6 +336,42 @@ def list_pages(*, status: str | None = None) -> list[Post]:
     if status:
         qs = qs.filter(status=status)
     return qs.order_by("title").all()
+
+
+def update_page(
+    page_id:    int,
+    changed_by: int,
+    *,
+    title:      str | None = None,
+    body:       str | None = None,
+    slug:       str | None = None,
+    status:     str | None = None,
+    meta_title: str | None = None,
+    meta_desc:  str | None = None,
+    change_note: str = "Page updated",
+) -> Post:
+    """Update a CMS page (or custom post type) and record a revision snapshot."""
+    page = _get_post_or_raise(page_id, content_type="page")
+    if status is not None:
+        _validate_status(status)
+    if title is not None:
+        if not title.strip():
+            raise ValidationError("title cannot be blank.")
+        page.title = title.strip()
+    if body is not None:
+        page.body = body
+    if meta_title is not None:
+        page.meta_title = meta_title
+    if meta_desc is not None:
+        page.meta_desc = meta_desc
+    if slug is not None:
+        page.slug = _resolve_slug(title or page.title, slug, exclude_id=page.id)
+    if status is not None and status != page.status:
+        page.status = status
+        if status == "published" and not page.published_at:
+            page.published_at = _utc_now()
+    _bump_and_snapshot(page, changed_by=changed_by, note=change_note)
+    return page
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -378,20 +410,11 @@ def restore_revision(
             f"Revision {revision_no} not found for post id={post_id}."
         )
 
-    # Snapshot current state before overwriting
-    _bump_revision(
-        post,
-        changed_by=restored_by,
-        note=f"Pre-restore snapshot (restoring to rev {revision_no})",
-    )
-
     post.title   = rev.title
     post.body    = rev.body
     post.excerpt = rev.excerpt
     post.slug    = _resolve_slug(rev.slug, rev.slug, exclude_id=post.id)
-    post.save()
-
-    PostRevision.snapshot(
+    _bump_and_snapshot(
         post,
         changed_by=restored_by,
         note=f"Restored from revision {revision_no}",

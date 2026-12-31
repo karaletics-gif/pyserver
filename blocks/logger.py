@@ -1,8 +1,8 @@
 """
-core/logger.py – simple structured logger (stdlib only).
+blocks/logger.py – simple structured logger (stdlib only).
 
-Writes JSON-Lines to stdout (and optionally a file).  Each line is a
-self-contained JSON object so log aggregators can parse it easily.
+Writes human-readable coloured lines to stdout and JSON-Lines to LOG_FILE
+when configured.
 
 Usage
 -----
@@ -45,7 +45,8 @@ _LEVEL_NAMES = {DEBUG: "DEBUG", INFO: "INFO", WARNING: "WARNING",
 _ENV_LEVELS  = {"DEBUG": DEBUG, "INFO": INFO, "WARNING": WARNING,
                 "ERROR": ERROR, "CRITICAL": CRITICAL}
 
-_MIN_LEVEL   = _ENV_LEVELS.get(os.environ.get("LOG_LEVEL", "INFO").upper(), INFO)
+def _min_level() -> int:
+    return _ENV_LEVELS.get(os.environ.get("LOG_LEVEL", "INFO").upper(), INFO)
 
 
 # ── ANSI colour helpers (stdout only) ─────────────────────────────────────────
@@ -71,7 +72,7 @@ class Logger:
     # ── Core emit ─────────────────────────────────────────────────────────────
 
     def _emit(self, level: int, message: str, **fields: Any) -> None:
-        if level < _MIN_LEVEL:
+        if level < _min_level():
             return
 
         now   = datetime.now(timezone.utc)
@@ -112,8 +113,8 @@ class Logger:
 
     def request(self, request, response, duration_ms: float = 0) -> None:
         """Log an HTTP request/response pair."""
-        level = WARNING if response.status >= 500 else (
-                INFO    if response.status <  400 else WARNING)
+        level = ERROR if response.status >= 500 else (
+                INFO  if response.status <  400 else WARNING)
         self._emit(level, f"{request.method} {request.path} → {response.status}",
                    status=response.status,
                    method=request.method,
@@ -124,13 +125,12 @@ class Logger:
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _loggers: dict[str, Logger] = {}
-_log_file: str | None = os.environ.get("LOG_FILE")
 
 
 def get_logger(name: str) -> Logger:
     """Return (or create) the named logger."""
     if name not in _loggers:
-        _loggers[name] = Logger(name, log_file=_log_file)
+        _loggers[name] = Logger(name, log_file=os.environ.get("LOG_FILE"))
     return _loggers[name]
 
 

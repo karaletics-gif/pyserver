@@ -175,11 +175,14 @@ check("page content block",         out, "PAGE CONTENT")
 
 print("\n── render_template() with real files ────────────────────────────────")
 
+from types import SimpleNamespace
+
 ctx = {
     "title": "Dashboard",
     "site_name": "PyServer",
-    "current_user": "ada",
-    "footer_links": [("Home", "/"), ("About", "/about")],
+    "current_user": SimpleNamespace(name="ada", role="admin"),
+    "csrf_token": "test-csrf",
+    "footer_links": [("Home", "/"), ("Posts", "/posts")],
     "user": {"name": "Ada", "role": "admin", "since": "2023"},
     "projects": [
         {"name": "Alpha", "description": "First", "status": "active",
@@ -199,7 +202,7 @@ check("project cards",     out, "Alpha")
 check("project tags",      out, "python")
 check("announcement raw",  out, "🎉 v2.0 shipped!")
 check("badge active",      out, "active")
-check("footer links",      out, "About")
+check("footer links",      out, "Posts")
 
 
 print()

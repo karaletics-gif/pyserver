@@ -34,10 +34,90 @@ from __future__ import annotations
 import sqlite3
 import re
 import threading
-from datetime import datetime
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Any, Iterator
 
 TABLE_PREFIX = "py_"
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ", timespec="seconds")
+
+
+def _check_ident(name: str) -> str:
+    if not _IDENT_RE.fullmatch(name):
+        raise ValueError(f"Invalid SQL identifier: {name!r}")
+    return name
+
+
+def _translate_mysql_sql(sql: str) -> str:
+    """Translate SQLite-style quotes and ? placeholders outside single-quoted literals."""
+    out: list[str] = []
+    in_str = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_str and i + 1 < n and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_str = not in_str
+            i += 1
+        elif not in_str and ch == "?":
+            out.append("%s")
+            i += 1
+        elif not in_str and ch == '"':
+            j = sql.find('"', i + 1)
+            if j != -1 and _IDENT_RE.fullmatch(sql[i + 1:j]):
+                out.append("`" + sql[i + 1:j] + "`")
+                i = j + 1
+            else:
+                out.append(ch)
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    translated = "".join(out)
+    return re.sub(r"CREATE INDEX IF NOT EXISTS", "CREATE INDEX", translated, flags=re.I)
+
+
+_tx_state = threading.local()
+
+
+def _in_transaction() -> bool:
+    return getattr(_tx_state, "depth", 0) > 0
+
+
+def _maybe_commit(conn=None) -> None:
+    if not _in_transaction():
+        (conn or get_connection()).commit()
+
+
+@contextmanager
+def transaction():
+    """Run multiple ORM statements atomically, rolling back on exception."""
+    conn = get_connection()
+    raw = getattr(conn, "_connection", conn)
+    depth = getattr(_tx_state, "depth", 0)
+    _tx_state.depth = depth + 1
+    try:
+        yield conn
+        if depth == 0:
+            conn.commit()
+    except Exception:
+        if depth == 0:
+            try:
+                raw.rollback()
+            except Exception:
+                pass
+        raise
+    finally:
+        _tx_state.depth = depth
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -152,9 +232,7 @@ class _MySQLConnection:
     def execute(self, sql: str, params=()):
         from mysql.connector import Error
 
-        sql = re.sub(r'"([A-Za-z_][A-Za-z0-9_]*)"', r'`\1`', sql)
-        sql = sql.replace("?", "%s")
-        sql = re.sub(r"CREATE INDEX IF NOT EXISTS", "CREATE INDEX", sql, flags=re.I)
+        sql = _translate_mysql_sql(sql)
         cursor = self._connection.cursor(dictionary=True)
         try:
             cursor.execute(sql, tuple(params))
@@ -325,6 +403,7 @@ class QuerySet:
             else:
                 col, op_name = raw_key, "eq"
 
+            col = _check_ident(col)
             op = _OPS.get(op_name)
             if op is None:
                 raise ValueError(f"Unknown lookup: {op_name!r}. "
@@ -334,8 +413,12 @@ class QuerySet:
                 clause = f'"{col}" IS {"NULL" if val else "NOT NULL"}'
                 q._wheres.append((clause, []))
             elif op_name == "in":
-                placeholders = ",".join("?" * len(val))
-                q._wheres.append((f'"{col}" IN ({placeholders})', list(val)))
+                vals = list(val)
+                if not vals:
+                    q._wheres.append(("1 = 0", []))
+                else:
+                    placeholders = ",".join("?" * len(vals))
+                    q._wheres.append((f'"{col}" IN ({placeholders})', vals))
             else:
                 q._wheres.append((f'"{col}" {op} ?', [val]))
         return q
@@ -360,9 +443,9 @@ class QuerySet:
         q = self._clone()
         for f in fields:
             if f.startswith("-"):
-                q._order.append(f'"{f[1:]}" DESC')
+                q._order.append(f'"{_check_ident(f[1:])}" DESC')
             else:
-                q._order.append(f'"{f}" ASC')
+                q._order.append(f'"{_check_ident(f)}" ASC')
         return q
 
     def limit(self, n: int) -> QuerySet:
@@ -380,7 +463,8 @@ class QuerySet:
         return [self._model._from_row(r) for r in rows]
 
     def first(self) -> Model | None:
-        return self.limit(1).all()[0:1] and self.limit(1).all()[0] or None
+        rows = self.limit(1).all()
+        return rows[0] if rows else None
 
     def get(self, **kwargs) -> Model:
         """
@@ -422,7 +506,7 @@ class QuerySet:
         """
         if not kwargs:
             return 0
-        sets   = ", ".join(f'"{k}" = ?' for k in kwargs)
+        sets   = ", ".join(f'"{_check_ident(k)}" = ?' for k in kwargs)
         params = list(kwargs.values())
         where_sql, where_params = self._merge_wheres(self._wheres)
         sql = f"UPDATE {self._model._table} SET {sets}"
@@ -430,7 +514,7 @@ class QuerySet:
             sql += f" WHERE {where_sql}"
         params += where_params
         cur = self._execute(sql, params)
-        get_connection().commit()
+        _maybe_commit()
         return cur.rowcount
 
     def delete(self) -> int:
@@ -440,12 +524,12 @@ class QuerySet:
         if where_sql:
             sql += f" WHERE {where_sql}"
         cur = self._execute(sql, params)
-        get_connection().commit()
+        _maybe_commit()
         return cur.rowcount
 
     def values(self, *fields: str) -> list[dict]:
         """Return list of dicts with only the requested fields."""
-        cols = ", ".join(fields) if fields else "*"
+        cols = ", ".join(f'"{_check_ident(f)}"' for f in fields) if fields else "*"
         where_sql, params = self._merge_wheres(self._wheres)
         sql = f"SELECT {cols} FROM {self._model._table}"
         if where_sql:
@@ -454,6 +538,8 @@ class QuerySet:
             sql += f" ORDER BY {', '.join(self._order)}"
         if self._limit_ is not None:
             sql += f" LIMIT {self._limit_}"
+        if self._offset_ is not None:
+            sql += f" OFFSET {self._offset_}"
         rows = self._execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
@@ -575,7 +661,7 @@ class Model(metaclass=ModelMeta):
             value = kwargs.get(name, field.default)
             # Don't store SQL-function defaults (like CURRENT_TIMESTAMP) as Python
             if isinstance(value, str) and value == "CURRENT_TIMESTAMP":
-                value = datetime.utcnow().isoformat(sep=" ", timespec="seconds")
+                value = _utc_now()
             object.__setattr__(self, name, value)
         # Allow arbitrary extra kwargs (e.g. loaded from DB row)
         for k, v in kwargs.items():
@@ -622,7 +708,7 @@ class Model(metaclass=ModelMeta):
 
     def save(self) -> None:
         """INSERT or UPDATE (upsert by id)."""
-        now = datetime.utcnow().isoformat(sep=" ", timespec="seconds")
+        now = _utc_now()
         self.updated_at = now
 
         conn = get_connection()
@@ -650,16 +736,17 @@ class Model(metaclass=ModelMeta):
             sql = f"UPDATE {self._table} SET {sets} WHERE id = ?"
             conn.execute(sql, params)
 
-        conn.commit()
+        _maybe_commit(conn)
 
     def delete(self) -> None:
         """DELETE this instance from the database."""
         if self.id is None:
             raise ValueError("Cannot delete an unsaved instance.")
-        get_connection().execute(
+        conn = get_connection()
+        conn.execute(
             f"DELETE FROM {self._table} WHERE id = ?", [self.id]
         )
-        get_connection().commit()
+        _maybe_commit(conn)
         self.id = None
 
     def refresh(self) -> None:

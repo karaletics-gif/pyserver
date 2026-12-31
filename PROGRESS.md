@@ -1,0 +1,104 @@
+# PyServer → WordPress Parity Build Progress
+
+**Last Updated:** 2026-12-31  
+**Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
+
+## Test Suite Status (All Green — 13/13 Suites Passing)
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Auth | `python -m modules.auth.test_auth` | PASS (`0`) |
+| ORM | `python -m modules.test_orm` | PASS (`0`) |
+| Installer | `python -m database.test_installer` | PASS (`0`) |
+| Schema Migrations | `python -m database.test_py_schema` | PASS (`0`) |
+| Content | `python -m cms.content.test_content` | PASS (`0`) |
+| Template Engine | `python -m templates.test_template` | PASS (`0`) |
+| Includes / Layouts | `python -m templates.test_includes` | PASS (`0`) *(fixed!)* |
+| Integration | `python -m templates.test_integration` | PASS (`0`) |
+| Appearance | `python -m modules.admin.test_appearance` | PASS (`0`) |
+| Customizer | `python -m modules.admin.test_customizer` | PASS (`0`) |
+| Post Editor | `python test_post_editor.py` | PASS (`0`) |
+| Final E2E | `python test_final.py` | PASS (`0`) |
+| **Phase 0 Smoke** | **`python tests/smoke_phase0.py`** | **PASS (`0`, 40/40 checks)** |
+
+---
+
+## ✅ Completed (Phase 0 + Phase 1 Foundations)
+
+### Security & Access Control
+- [x] Draft/archived CMS pages blocked from anonymous & `member` visitors (`app.py::cms_page`) — smoke tested
+- [x] Draft posts & custom post types require `write_post` (or author ownership) on web & API; drafts do not increment `views` (`app.py`, `modules/api/routes.py`) — smoke tested
+- [x] Template Engine path traversal blocked via `realpath` containment in `include()`, `extend()`, and `render_file()` (`cookie/template_engine.py`) — smoke tested
+- [x] `500` error handler escapes exception HTML and hides details unless `DEBUG=true` (`core/router.py`) — smoke tested
+- [x] Default hardening headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, conditional `HSTS`) (`blocks/middleware.py`) — smoke tested
+- [x] Double-submit `pycsrf` cookie on anonymous `/login`, `/py-login`, `/register` GET forms + `STRICT_ANON_CSRF` flag (`blocks/csrf.py`, `app.py`, `modules/auth/login_page.py`) — smoke tested
+- [x] `admin_edit_user` validates `user_url` via `clean_url()` (`javascript:` rejected) and no longer leaks `pyflash` on `200` (`app.py`) — smoke tested
+- [x] Admin self-demote & self-deactivate guards (`app.py`) — smoke tested
+- [x] `ThemeLoader.install_zip()` enforces context manager + real unpacked byte counter (`blocks/theme_loader.py`)
+- [x] `ThemeLoader.delete_theme()` blocks deleting inactive parent of existing child theme (`blocks/theme_loader.py`) — smoke tested
+- [x] Safe `X-Session-Token` header auth (exempt from cookie CSRF) + `SessionStore.update_for_user()` + `SECURE_COOKIES` auto-detection (`modules/auth/sessions.py`, `modules/auth/service.py`) — smoke tested
+- [x] `QuerySet` SQL identifier validation & MySQL literal-safe `?`/`"` translator (`database/orm.py`) — smoke tested
+
+### Core Server, Config & ORM
+- [x] Threaded server (`ThreadingHTTPServer`), `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation & `MAX_BODY_MB` (`413`), and PEP 3333 WSGI adapter `create_wsgi_app()` (`core/server.py`, `core/config.py`) — smoke tested
+- [x] Native `Response.bytes` / `raw_bytes` support (removed `app.py` monkey-patch), escaped `Response.not_found`, `304`/`413`/`429`/`503` status codes (`core/response.py`) — smoke tested
+- [x] Case-insensitive `Request.header()`, empty-string-safe `Request.get()`, flag query params (`core/request.py`)
+- [x] Multi-segment `<path:name>` router wildcard + removed dead regex code (`core/router.py`) — smoke tested
+- [x] Nested theme asset serving `/themes/<slug>/assets/<path:filename>` (`app.py`) — smoke tested
+- [x] `InstallerRouter` startup check respects `config.db_config()` from `.env` (`app.py`)
+- [x] Logger reads `LOG_LEVEL`/`LOG_FILE` lazily and logs `5xx` as `ERROR` (`blocks/logger.py`)
+- [x] `QuerySet.first()` single query, `in=[]` emits `1 = 0`, `values()` quotes columns & applies `OFFSET`, `transaction()` with nested depth & rollback, UTC helper replacing `datetime.utcnow()` (`database/orm.py`) — smoke tested
+- [x] `_migrate_posts()` lowercases MySQL `COLUMN_NAME`, removed duplicate `user_url`, regex WP role parser (`database/init_db.py`)
+- [x] Unified Metadata API `database/meta.py` (`get_meta`, `add_meta`, `update_meta`, `delete_meta` for `post`, `user`, `comment`, `term`) — smoke tested
+
+### Content, API, Admin & Themes
+- [x] Published post slug preserved on title-only edit; draft slug still updates (`cms/content/service.py`) — smoke tested
+- [x] Fixed duplicate revision `1` bug; single clean revision bump/snapshot on `update_post`, `publish_post`, `unpublish_post`, `restore_revision`, and new `update_page()` (`cms/content/service.py`) — smoke tested
+- [x] Admin page/custom-type create & edit record revisions & support `action=draft` (`modules/admin/routes.py`)
+- [x] Atomic `Post.increment_views()`, scoped `Page.objects` (`cms/content/models.py`) — smoke tested
+- [x] `unique_slug()` respects `table=` parameter & `max_length=191` (`cms/content/slugs.py`) — smoke tested
+- [x] Maintenance mode middleware returning `503` + `Retry-After` to non-admins when `maintenance=true` (`app.py`) — smoke tested
+- [x] `/api/health` returns real active theme; API rejects non-dict JSON (`400`) & `title: null` (`400`); enforces `publish_post` on any status transition; SQL `ESCAPE '!'` LIKE search (`modules/api/routes.py`, `app.py`) — smoke tested
+- [x] `/posts?page=abc` & `posts_per_page=0` guarded; `admin_save_settings` validates `1..100`; `delete_post_route` & `restore_revision_route` & `_delete_media` report errors properly; `edit_list` adds `archived` tab (`app.py`, `modules/admin/routes.py`) — smoke tested
+- [x] `ThemeLoader.switch()` no longer duplicates hooks on failed switch (`blocks/theme_loader.py`) — smoke tested
+- [x] `templates/layout.html` renders both `extra_styles` and `extra_css` + defines `.btn`, `.form-group`, `.flash`, `.badge-*`, `--card` — smoke tested
+- [x] Fixed dead links in `nav.html`, `admin_user.html`, `themes/default/theme.py`, `themes/minimal/theme.py`; `admin_user.html` guards `None` & lists full `display_name` options — smoke tested
+- [x] Added dedicated `search.html` (with search form) for both `default` and `minimal` themes; rendered `menus["footer"]`/`footer_links`, `widgets["sidebar"]`, `header_text`, Dashboard/Admin links, `meta_title`, `meta_desc`, `theme_head`/`theme_footer` — smoke tested
+- [x] Fixed `templates/test_includes.py` + removed orphaned `pyserver.db-shm`/`pyserver.db-wal` + updated `.gitignore`
+
+---
+
+## ⏳ Remaining Functionality (Next Up, In Order)
+
+### Next Batch — Phase 1: Core Single-Site CMS Parity
+1. [ ] **Full Roles & Granular Capabilities** (`author`, `contributor`, `subscriber`, `meta_cap` ownership checks, admin `user-new.py`, user delete/reassign, bulk actions, search/sort/paginate users, unified `/login` ↔ `/py-login`, `/py-admin` editor access with sidebar capability filtering)
+2. [ ] **Taxonomies** (`cms/taxonomy/service.py`, Categories & Tags CRUD at `/py-admin/edit-tags.py`, editor assignment UI, public `/category/<slug>` & `/tag/<slug>` archives, custom `register_taxonomy()`)
+3. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
+4. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
+5. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
+
+### Phase 2 — Interactive CMS, Media, Discovery & Settings
+6. [ ] **Comments System** (public submission, threaded replies, moderation queue Approve/Pending/Spam/Trash/Reply/Edit, spam/moderation rules, rate limit, email notifications)
+7. [ ] **Media Pipeline** (`YYYY/MM` folders, Pillow resize/`srcset`/WebP, image crop/rotate editor, alt/caption/description editor, magic-byte validation, reusable modal picker, bulk actions)
+8. [ ] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** (custom permalink structures, canonical & `_wp_old_slug` redirects, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `robots.txt`, author/date archives, OpenGraph)
+9. [ ] **All 7 Settings Screens + Settings API + Enqueue API** (General, Writing, Reading, Discussion, Media, Permalinks, Privacy; `options` autoload request cache; `wp_enqueue_script`/`style` registry)
+10. [ ] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key & `bcrypt` (`$wp$2y$`) WP 6.8+ import compatibility**
+
+### Phase 3 — Plugins, Full REST API, Tools & Ops
+11. [ ] **Plugin System** (`plugins/`, lifecycle hooks, zip installer, Plugin File Editor, `mu-plugins/`, drop-ins, `DISALLOW_FILE_MODS`, Recovery Mode)
+12. [ ] **Complete `/wp-json/wp/v2/*` REST API** (discovery index, schemas, pages, media, comments, categories, tags, taxonomies, users, revisions, autosaves, menus, widgets, settings write, Application Passwords, batching, CORS)
+13. [ ] **Tools, Site Health, WXR XML Import/Export & GDPR** (Site Health + REST, WXR export/import, converters, personal data export/erase)
+14. [ ] **Transients, Object Cache (Redis drop-in), ETag/304/Gzip, FTS5/FULLTEXT Search**
+15. [ ] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview**
+16. [ ] **CLI (`pywp`), Updater/Rollback, i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, Accessibility Audit**
+
+### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs
+17. [ ] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns**
+18. [ ] **`theme.json`, Global Styles (responsive + form styling), Site Editor/FSE, Font Library**
+19. [ ] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, DataViews/DataForm, Entity Fields/Actions API, Command Palette, SVG Icon API, Notes, `/random/`**
+20. [ ] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)**
+
+### Phase 5 — Optional Network & Legacy
+21. [ ] **Multisite Network** (`py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups`, Super Admin, domain mapping)
+22. [ ] **Links Manager (`py_links` UI) & optional XML-RPC (disabled by default)**
+23. [ ] **Repo Hygiene** (remove/archive unused `modules/posts/model.py`, `templates/home.html`, `templates/dashboard2.html`, isolate `test_final.py` `style.css` write, add live MySQL CI tests, update `README.md` / `USER_MANUAL.md` / stale docstrings)

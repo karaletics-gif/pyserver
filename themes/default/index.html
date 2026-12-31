@@ -1,16 +1,21 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= page_title or site_name ?></title>
+    <title><?= (post.display_title if post else None) or (page.display_title if page else None) or page_title or site_name ?></title>
+    <?py if post and post.meta_desc: ?><meta name="description" content="<?= post.meta_desc ?>"><?py elif page and page.meta_desc: ?><meta name="description" content="<?= page.meta_desc ?>"><?py end ?>
     <style>
         body { max-width: 900px; margin: 0 auto; padding: 24px; color: #202b30; background: #f3f6f4; font: 16px/1.6 Georgia, serif }
-        header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0 }
+        header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0; flex-wrap: wrap }
         footer { margin-top: 48px; border-top: 1px solid #cbd5d2; border-bottom: 0 }
         a { color: #176b58 }
         article { border-bottom: 1px solid #cbd5d2; padding: 18px 0 }
         .account { display: flex; gap: 12px; align-items: center }
+        .header-text { font-size: .95rem; color: #43575f; margin: 8px 0 0 }
+        .layout-wrap { display: grid; grid-template-columns: 1fr; gap: 24px }
+        .layout-wrap.with-sidebar { grid-template-columns: minmax(0, 1fr) 240px }
+        .footer-nav { display: flex; gap: 14px; flex-wrap: wrap }
     </style>
     <?=! theme_head ?>
 </head>
@@ -19,13 +24,18 @@
     <a href="/"><?py if header_logo: ?><img src="<?= header_logo ?>" alt="<?= site_name ?>" style="max-height:48px;vertical-align:middle"><?py else: ?><strong><?= site_name ?></strong><?py end ?></a>
     <nav><?py if menus.get("primary"): ?><?py for m in menus["primary"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a> <?py end ?><?py else: ?><a href="/posts">Posts</a> · <a href="/search">Search</a><?py end ?></nav>
     <?py if current_user: ?>
-        <div class="account"><span><?= current_user.name ?></span>
+        <div class="account">
+            <a href="/dashboard">Dashboard</a>
+            <?py if getattr(current_user, "role", "") == "admin": ?><a href="/py-admin">Admin</a><?py end ?>
+            <span><?= current_user.name ?></span>
             <form method="POST" action="/logout"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Sign out</button></form>
         </div>
     <?py else: ?>
         <nav><a href="/login">Sign in</a> · <a href="/register">Register</a></nav>
     <?py end ?>
+    <?py if locals().get("header_text"): ?><p class="header-text"><?= header_text ?></p><?py end ?>
 </header>
+<div class="layout-wrap<?py if widgets.get('sidebar'): ?> with-sidebar<?py end ?>">
 <main>
     <?py if post: ?>
         <article><h1><?= post.title ?></h1><p><?= post.display_excerpt ?></p><div><?= post.body ?></div></article>
@@ -41,7 +51,7 @@
             <p>No results found.</p>
         <?py end ?>
     <?py elif page_title: ?>
-        <h1><?= page_title ?></h1><p><?= page_message ?></p>
+        <h1><?= page_title ?></h1><p><?= page_message or "" ?></p>
     <?py else: ?>
         <h1><?= site_name ?></h1><p><?= site_tagline ?></p>
         <?py if posts: ?>
@@ -58,6 +68,16 @@
         <?py end ?>
     <?py end ?>
 </main>
-<footer><span class="py-copyright"><?= copyright_text or (site_name + " · Built with pure Python") ?></span><?=! theme_footer ?></footer>
+<?py if widgets.get("sidebar"): ?><div class="sidebar"><?=! widgets["sidebar"] ?></div><?py end ?>
+</div>
+<footer>
+    <span class="py-copyright"><?= copyright_text or (site_name + " · Built with pure Python") ?></span>
+    <?py if menus.get("footer"): ?>
+        <nav class="footer-nav"><?py for m in menus["footer"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a><?py end ?></nav>
+    <?py elif footer_links: ?>
+        <nav class="footer-nav"><?py for item in footer_links: ?><a href="<?= item[1] ?>"><?= item[0] ?></a><?py end ?></nav>
+    <?py end ?>
+    <?=! theme_footer ?>
+</footer>
 </body>
 </html>

@@ -33,13 +33,16 @@ Usage
 
 from __future__ import annotations
 
+import hmac
 import os
 import functools
+from core import config
 from core.response import Response
 
 
 _SESSION_KEY = "csrf_token"
 _FORM_FIELD  = "_csrf"
+_ANON_COOKIE = "pycsrf"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 
 
@@ -47,21 +50,44 @@ class CSRFError(Exception):
     pass
 
 
+def _extract_anon_cookie(request) -> str:
+    raw = request.headers.get("Cookie", "")
+    for part in raw.split(";"):
+        part = part.strip()
+        if part.startswith(f"{_ANON_COOKIE}="):
+            return part[len(_ANON_COOKIE) + 1:]
+    return ""
+
+
+def issue_anon_csrf(request, response: Response) -> str:
+    """Ensure a pre-session double-submit CSRF cookie exists for anonymous auth forms."""
+    existing = _extract_anon_cookie(request)
+    if existing:
+        return existing
+    token = os.urandom(16).hex()
+    secure = "; Secure" if (
+        config.SECURE_COOKIES == "true"
+        or (config.SECURE_COOKIES == "auto" and request.headers.get("X-Forwarded-Proto", "").lower() == "https")
+    ) else ""
+    response.set_cookie(f"{_ANON_COOKIE}={token}; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax{secure}")
+    return token
+
+
 def csrf_token_for(request) -> str:
     """
-    Return the CSRF token for this session, creating one if needed.
-    Requires request.user to be resolved (middleware must have run).
+    Return the CSRF token for this session (or pre-session pycsrf cookie),
+    creating one inside an active session if needed.
     """
     from modules.auth.sessions import sessions
 
-    # Extract session token from cookie
+    # Extract session token from cookie/header
     token = sessions.extract_token(request)
     if not token:
-        return ""
+        return _extract_anon_cookie(request)
 
     data = sessions.get(token)
     if data is None:
-        return ""
+        return _extract_anon_cookie(request)
 
     if _SESSION_KEY not in data:
         csrf = os.urandom(16).hex()
@@ -74,15 +100,21 @@ def csrf_token_for(request) -> str:
 
 def validate_csrf(request) -> None:
     """
-    Raise CSRFError if the submitted _csrf token doesn't match the session.
-    Safe methods (GET, HEAD) are always allowed.
+    Raise CSRFError if the submitted _csrf token doesn't match the session
+    (or the pre-session pycsrf cookie). Safe methods are always allowed.
+    Header-authenticated API requests (X-Session-Token) are exempt from CSRF.
     """
     if request.method in _SAFE_METHODS:
         return
 
+    from modules.auth.sessions import sessions
+    if hasattr(sessions, "uses_header_token") and sessions.uses_header_token(request):
+        return
+
     expected = csrf_token_for(request)
     if not expected:
-        # No session → no CSRF protection needed (anon POST like login/register)
+        if config.STRICT_ANON_CSRF:
+            raise CSRFError("CSRF token missing.")
         return
 
     submitted = (
@@ -90,7 +122,6 @@ def validate_csrf(request) -> None:
         or request.headers.get("X-CSRF-Token", "")
     )
 
-    import hmac
     if not hmac.compare_digest(expected, submitted):
         raise CSRFError("CSRF token invalid or missing.")
 

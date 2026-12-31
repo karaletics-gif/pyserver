@@ -124,11 +124,11 @@ class Post(Model):
     # ── Status transitions ────────────────────────────────────────────
 
     def publish(self) -> None:
-        from datetime import datetime
+        from database.orm import _utc_now
         if not self.is_published:
             self.status = "published"
             if not self.published_at:
-                self.published_at = datetime.utcnow().isoformat(sep=" ", timespec="seconds")
+                self.published_at = _utc_now()
             self.save()
 
     def unpublish(self) -> None:
@@ -143,8 +143,14 @@ class Post(Model):
     # ── Analytics ─────────────────────────────────────────────────────
 
     def increment_views(self) -> None:
-        Post.objects.filter(id=self.id).update(views=self.views + 1)
-        self.views += 1
+        from database.orm import get_connection
+        conn = get_connection()
+        conn.execute(
+            f"UPDATE {self._table} SET views = views + 1 WHERE id = ?",
+            [self.id],
+        )
+        conn.commit()
+        self.views = (self.views or 0) + 1
 
     def __repr__(self) -> str:
         return (f"<{self.content_type.title()} id={self.id} "
@@ -186,7 +192,7 @@ class Page(Post):
     @classmethod
     def _scoped(cls):
         from database.orm import QuerySet
-        return cls._PageQuerySet(QuerySet(Post).filter(content_type="page"))
+        return cls._PageQuerySet(QuerySet(Post))
 
     def save(self) -> None:
         self.content_type = "page"
@@ -194,6 +200,10 @@ class Page(Post):
 
     def __repr__(self) -> str:
         return f"<Page id={self.id} slug={self.slug!r} status={self.status!r}>"
+
+
+# Scope Page.objects automatically to content_type='page' (replacing ModelMeta's unfiltered QuerySet)
+Page.objects = Page._scoped()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

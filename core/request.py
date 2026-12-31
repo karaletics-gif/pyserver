@@ -22,10 +22,18 @@ class Request:
         self._files:  dict | None = None
         self._json:   object      = _MISSING
 
+    def header(self, name: str, default: str = "") -> str:
+        """Case-insensitive HTTP header lookup."""
+        target = name.lower()
+        for k, v in self.headers.items():
+            if k.lower() == target:
+                return v
+        return default
+
     # ── Query string ─────────────────────────────────────────────────────────
 
     def _strip_query(self, path: str) -> str:
-        return path.split("?")[0]
+        return path.split("?", 1)[0]
 
     def _parse_query(self, path: str) -> dict:
         if "?" not in path:
@@ -33,9 +41,13 @@ class Request:
         qs     = path.split("?", 1)[1]
         params = {}
         for pair in qs.split("&"):
+            if not pair:
+                continue
             if "=" in pair:
                 k, v = pair.split("=", 1)
                 params[unquote_plus(k)] = unquote_plus(v)
+            else:
+                params[unquote_plus(pair)] = ""
         return params
 
     # ── POST form data ────────────────────────────────────────────────────────
@@ -47,10 +59,10 @@ class Request:
         Returns an empty dict for other content types.
         """
         if self._form is None:
-            ct = self.headers.get("Content-Type", "")
-            if "multipart/form-data" in ct:
+            ct = self.header("Content-Type")
+            if "multipart/form-data" in ct.lower():
                 self._parse_multipart()
-            elif "application/x-www-form-urlencoded" in ct and self.body:
+            elif "application/x-www-form-urlencoded" in ct.lower() and self.body:
                 self._form = {}
                 for pair in self.body.decode("utf-8", errors="replace").split("&"):
                     if "=" in pair:
@@ -72,8 +84,8 @@ class Request:
         from email.policy import HTTP
 
         self._form, self._files = {}, {}
-        ct = self.headers.get("Content-Type", "")
-        if "multipart/form-data" not in ct or not self.body:
+        ct = self.header("Content-Type")
+        if "multipart/form-data" not in ct.lower() or not self.body:
             return
         message = BytesParser(policy=HTTP).parsebytes(
             b"Content-Type: " + ct.encode() + b"\r\n\r\n" + self.body
@@ -104,8 +116,12 @@ class Request:
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def get(self, key: str, default: str = "") -> str:
-        """Try form → query string → default."""
-        return self.form.get(key) or self.query_string.get(key, default)
+        """Try form → query string → default (preserving explicit empty strings)."""
+        if key in self.form:
+            return self.form[key]
+        if key in self.query_string:
+            return self.query_string[key]
+        return default
 
     def __repr__(self):
         return f"<Request {self.method} {self.path}>"

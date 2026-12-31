@@ -132,16 +132,27 @@ def _parse_kwargs(extra_str: str) -> dict[str, str]:
     return result
 
 
+def _safe_resolve(base_dir: str, rel_path: str, allowed_root: str) -> str:
+    """Resolve *rel_path* relative to *base_dir* and ensure it stays inside *allowed_root*."""
+    root = os.path.realpath(allowed_root)
+    candidate = os.path.realpath(os.path.join(base_dir, rel_path))
+    if candidate != root and not candidate.startswith(root + os.sep):
+        raise TemplateIncludeError(f"Template path outside allowed directory: {rel_path}")
+    return candidate
+
+
 def _resolve_includes(
     tokens: list[tuple[str, str]],
     base_dir: str,
     stack: list[str],
+    allowed_root: str | None = None,
 ) -> list[tuple[str, str]]:
     """
     Replace every _T_INCLUDE token with the inlined tokens of the partial.
     Extra kwargs become _T_ASSIGN tokens that emit direct local-variable
     assignments in the compiled function.
     """
+    root = allowed_root or base_dir
     out: list[tuple[str, str]] = []
 
     for kind, value in tokens:
@@ -153,7 +164,7 @@ def _resolve_includes(
         rel_path = m.group("path")
         extra_str = (m.group("extra") or "").lstrip(",").strip()
 
-        abs_path = os.path.normpath(os.path.join(base_dir, rel_path))
+        abs_path = _safe_resolve(base_dir, rel_path, root)
 
         # ── Circular-include guard ────────────────────────────────────────
         if abs_path in stack:
@@ -178,7 +189,7 @@ def _resolve_includes(
 
         partial_tokens = _tokenise(partial_source)
         partial_dir    = os.path.dirname(abs_path)
-        resolved = _resolve_includes(partial_tokens, partial_dir, stack + [abs_path])
+        resolved = _resolve_includes(partial_tokens, partial_dir, stack + [abs_path], root)
         out.extend(resolved)
 
         # ── Restore overwritten vars ──────────────────────────────────────
@@ -253,8 +264,10 @@ def _resolve_layout(
     tokens: list[tuple[str, str]],
     base_dir: str,
     stack: list[str],
+    allowed_root: str | None = None,
 ) -> list[tuple[str, str]]:
     """If tokens declare extend(), load the layout and splice child blocks in."""
+    root = allowed_root or base_dir
     extend_token = None
     for kind, value in tokens:
         if kind == _T_TEXT and not value.strip():
@@ -267,7 +280,7 @@ def _resolve_layout(
         return tokens
 
     m = _RE_EXTEND.match(extend_token)
-    layout_path = os.path.normpath(os.path.join(base_dir, m.group("path")))
+    layout_path = _safe_resolve(base_dir, m.group("path"), root)
 
     if layout_path in stack:
         chain = " → ".join(os.path.basename(p) for p in stack)
@@ -284,8 +297,8 @@ def _resolve_layout(
 
     layout_tokens = _tokenise(layout_source)
     layout_dir    = os.path.dirname(layout_path)
-    layout_tokens = _resolve_includes(layout_tokens, layout_dir, stack + [layout_path])
-    layout_tokens = _resolve_layout(layout_tokens, layout_dir, stack + [layout_path])
+    layout_tokens = _resolve_includes(layout_tokens, layout_dir, stack + [layout_path], root)
+    layout_tokens = _resolve_layout(layout_tokens, layout_dir, stack + [layout_path], root)
 
     return _inject_blocks(layout_tokens, child_blocks)
 
@@ -318,9 +331,10 @@ def _compile(tokens: list[tuple[str, str]], context_keys: list[str]) -> str:
     def emit(line: str) -> None:
         body.append(f"{_INDENT * depth}{line}")
 
-    # Unpack every context key as a real local variable
+    # Unpack every valid identifier context key as a real local variable
     for key in context_keys:
-        emit(f"{key} = _ctx.get({key!r})")
+        if key.isidentifier():
+            emit(f"{key} = _ctx.get({key!r})")
 
     for kind, value in tokens:
 
@@ -419,15 +433,15 @@ class TemplateEngine:
                source_path: str | None = None) -> str:
         ctx      = dict(context or {})
         base     = os.path.dirname(source_path) if source_path else self.base_dir
-        src_key  = source_path or "<string>"
+        src_key  = os.path.realpath(source_path) if source_path else "<string>"
         tokens   = _tokenise(source)
-        tokens   = _resolve_includes(tokens, base, [src_key])
-        tokens   = _resolve_layout(tokens, base, [src_key])
+        tokens   = _resolve_includes(tokens, base, [src_key], self.base_dir)
+        tokens   = _resolve_layout(tokens, base, [src_key], self.base_dir)
         code_str = _compile(tokens, list(ctx.keys()))
         return _execute(code_str, ctx)
 
     def render_file(self, rel_path: str, context: dict | None = None) -> str:
-        abs_path = os.path.normpath(os.path.join(self.base_dir, rel_path))
+        abs_path = _safe_resolve(self.base_dir, rel_path, self.base_dir)
         if not os.path.isfile(abs_path):
             raise FileNotFoundError(f"Template not found: {abs_path}")
         with open(abs_path, encoding="utf-8") as fh:

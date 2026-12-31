@@ -38,5 +38,13 @@ class LoggingMiddleware:
         t0   = time.monotonic()
         resp = self._inner.dispatch(request)
         ms   = (time.monotonic() - t0) * 1000
+        # Default hardening headers (routes may override explicitly)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        resp.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        proto = request.header("X-Forwarded-Proto") if hasattr(request, "header") else request.headers.get("X-Forwarded-Proto", "")
+        if proto.lower() == "https":
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         _log.request(request, resp, duration_ms=ms)
         return resp

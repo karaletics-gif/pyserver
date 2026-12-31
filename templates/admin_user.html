@@ -18,24 +18,23 @@
 <div class="layout">
   <aside class="sidebar" aria-label="PyServer admin navigation">
     <div class="nav-title">PyServer</div>
-    <a class="side-link" href="/py-admin">Dashboard</a>
-    <a class="side-link" href="/py-admin#content">Posts</a>
-    <a class="side-link" href="/py-admin#pages">Pages</a>
-    <a class="side-link" href="/py-admin#comments">Comments</a>
-    <a class="side-link" href="/py-admin#appearance">Appearance</a>
-    <a class="side-link active" href="/py-admin#users">Users</a>
-    <a class="side-link" href="/py-admin#settings">Settings</a>
+    <a class="side-link" href="/py-admin/index.py">Dashboard</a>
+    <a class="side-link" href="/py-admin/edit.py">Posts</a>
+    <a class="side-link" href="/py-admin/edit.py?post_type=page">Pages</a>
+    <a class="side-link" href="/py-admin/edit-comments.py">Comments</a>
+    <a class="side-link" href="/py-admin/themes.py">Appearance</a>
+    <a class="side-link active" href="/py-admin/users.py">Users</a>
+    <a class="side-link" href="/py-admin/options-general.py">Settings</a>
     <div class="nav-title">Users</div>
-    <a class="side-link" href="/py-admin#users">All Users</a>
-    <a class="side-link" href="/register">Add New</a>
+    <a class="side-link" href="/py-admin/users.py">All Users</a>
     <a class="side-link" href="/dashboard">Your Profile</a>
-    <a class="side-link" href="/py-admin#tools">Tools</a>
+    <a class="side-link" href="/py-admin/tools.py">Tools</a>
   </aside>
   <main class="main">
-    <p class="crumb"><a href="/py-admin">Dashboard</a> › <a href="/py-admin#users">Users</a></p>
-    <div class="heading"><h1>Edit User <?= edit_user.display_name ?></h1><a class="button" href="/register">Add New</a></div>
-    <?py if profile_saved: ?><div class="notice"><p><strong>User updated.</strong></p><a href="/py-admin#users">← Back to Users</a></div><?py end ?>
-    <?py if profile_error: ?><div class="notice error"><p><strong><?= profile_error ?></strong></p><a href="/py-admin#users">← Back to Users</a></div><?py end ?>
+    <p class="crumb"><a href="/py-admin/index.py">Dashboard</a> › <a href="/py-admin/users.py">Users</a></p>
+    <div class="heading"><h1>Edit User <?= edit_user.display_name or edit_user.name ?></h1></div>
+    <?py if profile_saved: ?><div class="notice"><p><strong>User updated.</strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
+    <?py if profile_error: ?><div class="notice error"><p><strong><?= profile_error ?></strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
     <form method="POST" action="/py-admin/users/<?= edit_user.id ?>/edit">
       <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
       <section class="panel">
@@ -52,19 +51,20 @@
       <section class="panel">
         <h2>Name</h2>
         <div class="row"><label class="row-title" for="username">Username</label><div class="field"><input id="username" type="text" value="<?= edit_user.user_login ?>" disabled><span class="hint">Usernames cannot be changed.</span></div></div>
-        <div class="row"><label class="row-title" for="first_name">First Name</label><div class="field"><input id="first_name" name="first_name" type="text" value="<?= edit_user.first_name ?>"></div></div>
-        <div class="row"><label class="row-title" for="last_name">Last Name</label><div class="field"><input id="last_name" name="last_name" type="text" value="<?= edit_user.last_name ?>"></div></div>
-        <div class="row"><label class="row-title" for="nickname">Nickname</label><div class="field"><input id="nickname" name="nickname" type="text" value="<?= edit_user.nickname ?>" required></div></div>
-        <div class="row"><label class="row-title" for="display_name">Display name publicly as</label><div class="field"><select id="display_name" name="display_name"><option value="<?= edit_user.name ?>" selected><?= edit_user.name ?></option><option value="<?= edit_user.nickname ?>"><?= edit_user.nickname ?></option></select></div></div>
+        <div class="row"><label class="row-title" for="first_name">First Name</label><div class="field"><input id="first_name" name="first_name" type="text" value="<?= edit_user.first_name or '' ?>"></div></div>
+        <div class="row"><label class="row-title" for="last_name">Last Name</label><div class="field"><input id="last_name" name="last_name" type="text" value="<?= edit_user.last_name or '' ?>"></div></div>
+        <div class="row"><label class="row-title" for="nickname">Nickname</label><div class="field"><input id="nickname" name="nickname" type="text" value="<?= edit_user.nickname or edit_user.name ?>" required></div></div>
+        <?py _dn_opts = list(dict.fromkeys(v for v in [edit_user.name, edit_user.nickname, edit_user.first_name, edit_user.last_name, (f"{edit_user.first_name or ''} {edit_user.last_name or ''}").strip(), (f"{edit_user.last_name or ''} {edit_user.first_name or ''}").strip()] if v)) ?>
+        <div class="row"><label class="row-title" for="display_name">Display name publicly as</label><div class="field"><select id="display_name" name="display_name"><?py for opt in _dn_opts: ?><option value="<?= opt ?>"<?py if opt == edit_user.display_name: ?> selected<?py end ?>><?= opt ?></option><?py end ?></select></div></div>
       </section>
       <section class="panel">
         <h2>Contact Info</h2>
         <div class="row"><label class="row-title" for="email">Email</label><div class="field"><input id="email" name="email" type="email" value="<?= edit_user.email ?>" required></div></div>
-        <div class="row"><label class="row-title" for="user_url">Website</label><div class="field"><input id="user_url" name="user_url" type="url" value="<?= edit_user.user_url ?>"></div></div>
+        <div class="row"><label class="row-title" for="user_url">Website</label><div class="field"><input id="user_url" name="user_url" type="url" value="<?= edit_user.user_url or '' ?>"></div></div>
       </section>
       <section class="panel">
         <h2>About the User</h2>
-        <div class="row"><label class="row-title" for="bio">Biographical Info</label><div class="field"><textarea id="bio" name="bio"><?= edit_user.bio ?></textarea><span class="hint">Share a short description for this account.</span></div></div>
+        <div class="row"><label class="row-title" for="bio">Biographical Info</label><div class="field"><textarea id="bio" name="bio"><?= edit_user.bio or '' ?></textarea><span class="hint">Share a short description for this account.</span></div></div>
       </section>
       <div class="actions"><button class="primary" type="submit">Update User</button></div>
     </form>

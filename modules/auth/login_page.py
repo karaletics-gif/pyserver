@@ -102,7 +102,24 @@ def register_login_routes(router, render) -> None:
         if request.user:
             return Response.redirect(destination(request.user, next_url, request))
         if request.method != "POST":
-            return page(request, next_url, {})
+            from blocks.csrf import issue_anon_csrf
+            resp = Response.html("")
+            tok = issue_anon_csrf(request, resp)
+            fields = hooks.apply_filters("auth.login.fields", _default_fields({}), request)
+            ctx = {
+                "login_fields": fields,
+                "login_next": next_url or "",
+                "login_title": "Administrator sign in",
+                "login_intro": "Sign in to continue.",
+                "login_button": "Sign in",
+                "form_before": hooks.apply_filters("auth.login.form_before", "", request),
+                "form_after": hooks.apply_filters("auth.login.form_after", "", request),
+                "error": None,
+                "csrf_token": tok,
+            }
+            ctx = hooks.apply_filters("auth.login.page_context", ctx, request)
+            resp.body = render("py-login.html", request, ctx)
+            return resp
 
         form = dict(request.form)
         email = form.get("email", "").strip()
@@ -128,5 +145,5 @@ def register_login_routes(router, render) -> None:
 
         hooks.run_hook("auth.login.after", user, request)
         response = Response.redirect(destination(user, next_url, request))
-        response.set_cookie(sessions.make_cookie(token))
+        response.set_cookie(sessions.make_cookie(token, request=request))
         return hooks.apply_filters("auth.login.response", response, user, request)
