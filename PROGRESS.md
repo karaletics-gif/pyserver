@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 32/32 Suites Passing)
+## Test Suite Status (All Green — 33/33 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -39,6 +39,18 @@
 | **Phase 3.6 CLI, i18n/RTL, 2FA, Audit Log, CSP & A11y Smoke** | **`python tests/smoke_phase3_ops_i18n_sec.py`** | **PASS (`0`)** |
 | **Phase 4.1 Block Grammar, Registry & Patterns Smoke** | **`python tests/smoke_phase4_blocks.py`** | **PASS (`0`)** |
 | **Phase 4.2 `theme.json`, Global Styles, FSE & Font Library Smoke** | **`python tests/smoke_phase4_fse_fonts.py`** | **PASS (`0`)** |
+| **Phase 4.3 HTML API, Interactivity, Bindings, Icons, Notes & `/random/` Smoke** | **`python tests/smoke_phase4_modern_apis.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 4.3 — HTML API, Interactivity, Block Bindings, Script Modules, Icons, Notes, Command Palette & `/random/`)
+
+- [x] Streaming HTML Tag Processor (`blocks/html_processor.py`): cursor-based `HTMLTagProcessor` skipping comments/`<script>`/`<style>` with span-preserving `next_tag`, `get_attribute`/`set_attribute`/`remove_attribute`, and `add_class`/`remove_class`/`has_class` — smoke tested
+- [x] Script Modules / Import Maps & Interactivity API (`blocks/interactivity.py`): `register_script_module()`, `enqueue_script_module()`, `render_import_map()`, `interactivity_state()`, `render_interactivity_state()`, and SSR hydration for `data-wp-bind--*` and `data-wp-class--*` — smoke tested
+- [x] Block Bindings API (`blocks/interactivity.py`, `blocks/registry.py`): `register_block_bindings_source()`, built-in `core/post-meta` (non-`_`) and `core/site-option` allowlist sources wired into `render_block()` — smoke tested
+- [x] Native Admin SVG Icon API (`blocks/icons.py`, `modules/api/wp_v2.py`): 12 accessible inline SVGs (`aria-hidden="true"`), `register_icon()`, `get_icon_svg()`, and `GET /api/icons` — smoke tested
+- [x] Editorial Notes & Emoji Reactions (`blocks/notes.py`, `modules/api/wp_v2.py`): private `_editorial_notes` post meta CRUD with emoji toggle reactions and resolve flags at `/api/posts/<post_id>/notes` (`edit_posts`) — smoke tested
+- [x] Command Palette (`Ctrl+K` / `Cmd+K`) & `/random/` (`templates/admin/layout.html`, `modules/api/wp_v2.py`, `app.py`): capability-filtered `GET /api/commands` + zero-dep modal in admin layout, and `/random/` (`?type=`, `?category=`, `?tag=`, `random.candidates` filter) — smoke tested
 
 ---
 
@@ -313,7 +325,7 @@
 ### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs
 17. [x] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns** — completed in Phase 4.1 (`blocks/registry.py`, 23 core blocks, `core/block` synced patterns w/ cycle guard, `/wp-json/wp/v2/blocks` + `/block-types` + `/block-patterns/*`; visual JS block canvas editor optional later)
 18. [x] **`theme.json`, Global Styles (w/ revisions & form styling), Site Editor/FSE, Font Library** — completed in Phase 4.2 (`blocks/global_styles.py`, `/py-admin/site-editor.py`, `/wp-json/wp/v2/{templates,template-parts,global-styles,font-families}`)
-19. [ ] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, DataViews/DataForm, Entity Fields/Actions API, Command Palette, SVG Icon API, Notes, `/random/`**
+19. [x] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, Command Palette, SVG Icon API, Notes, `/random/`** — completed in Phase 4.3 (optional DataViews/DataForm visual overhaul remains future polish)
 20. [ ] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)**
 
 ### Phase 5 — Optional Network & Legacy

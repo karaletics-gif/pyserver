@@ -582,6 +582,90 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
         ok = delete_font_family(int(font_id))
         return Response.json({"deleted": True}) if ok else _json_err("Not found.", "NOT_FOUND", 404)
 
+    # ── Icons, Command Palette & Editorial Notes ─────────────────────────────
+
+    @router.get("/api/icons")
+    def api_icons(request: Request) -> Response:
+        from blocks.icons import get_icon_svg, list_icons
+        return Response.json({"data": {name: get_icon_svg(name) for name in list_icons()}})
+
+    @router.get("/api/commands")
+    def api_commands(request: Request) -> Response:
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        cmds = [
+            {"id": "dashboard", "label": "Go to Dashboard", "url": "/py-admin/index.py", "cap": "read"},
+            {"id": "new-post", "label": "Add New Post", "url": "/posts/new", "cap": "edit_posts"},
+            {"id": "posts", "label": "All Posts", "url": "/py-admin/edit.py", "cap": "edit_posts"},
+            {"id": "pages", "label": "All Pages", "url": "/py-admin/edit.py?post_type=page", "cap": "edit_pages"},
+            {"id": "media", "label": "Media Library", "url": "/py-admin/upload.py", "cap": "upload_files"},
+            {"id": "comments", "label": "Comments Moderation", "url": "/py-admin/edit-comments.py", "cap": "moderate_comments"},
+            {"id": "site-editor", "label": "Open Site Editor (FSE)", "url": "/py-admin/site-editor.py", "cap": "manage_settings"},
+            {"id": "customizer", "label": "Customize Theme", "url": "/py-admin/customize.py", "cap": "manage_settings"},
+            {"id": "plugins", "label": "Manage Plugins", "url": "/py-admin/plugins.py", "cap": "activate_plugins"},
+            {"id": "site-health", "label": "Site Health", "url": "/py-admin/site-health.py", "cap": "manage_options"},
+            {"id": "audit-log", "label": "Security Audit Log", "url": "/py-admin/audit-log.py", "cap": "manage_options"},
+            {"id": "settings", "label": "General Settings", "url": "/py-admin/options-general.py", "cap": "manage_options"},
+        ]
+        allowed = [c for c in cmds if can(request.user, c["cap"])]
+        return Response.json({"data": allowed})
+
+    @router.route("/api/posts/<post_id>/notes", methods=["GET", "POST"])
+    def api_post_notes(request: Request, post_id: str) -> Response:
+        from blocks.notes import add_note, list_notes
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "edit_posts"):
+            return _json_err("Requires edit_posts capability.", "FORBIDDEN", 403)
+        if not post_id.isdigit():
+            return _json_err("Invalid post ID.", "INVALID_PARAM", 400)
+        pid = int(post_id)
+        if request.method == "GET":
+            return Response.json({"data": list_notes(pid)})
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        try:
+            note = add_note(pid, request.user.id, str(raw.get("text") or ""), block_id=str(raw.get("block_id") or ""))
+            return Response.json({"data": note}, status=201)
+        except ValueError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+    @router.route("/api/posts/<post_id>/notes/<note_id>", methods=["PATCH", "DELETE"])
+    def api_post_note_detail(request: Request, post_id: str, note_id: str) -> Response:
+        from blocks.notes import delete_note, resolve_note
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "edit_posts"):
+            return _json_err("Requires edit_posts capability.", "FORBIDDEN", 403)
+        if not post_id.isdigit():
+            return _json_err("Invalid post ID.", "INVALID_PARAM", 400)
+        pid = int(post_id)
+        if request.method == "DELETE":
+            ok = delete_note(pid, note_id)
+            return Response.json({"deleted": True}) if ok else _json_err("Note not found.", "NOT_FOUND", 404)
+        raw = request.json or {}
+        note = resolve_note(pid, note_id, resolved=bool(raw.get("resolved", True)))
+        return Response.json({"data": note}) if note else _json_err("Note not found.", "NOT_FOUND", 404)
+
+    @router.post("/api/posts/<post_id>/notes/<note_id>/react")
+    def api_post_note_react(request: Request, post_id: str, note_id: str) -> Response:
+        from blocks.notes import toggle_reaction
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "edit_posts"):
+            return _json_err("Requires edit_posts capability.", "FORBIDDEN", 403)
+        if not post_id.isdigit():
+            return _json_err("Invalid post ID.", "INVALID_PARAM", 400)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        try:
+            note = toggle_reaction(int(post_id), note_id, str(raw.get("emoji") or ""), request.user.id)
+            return Response.json({"data": note}) if note else _json_err("Note not found.", "NOT_FOUND", 404)
+        except ValueError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
     # ── Batch v1 endpoint ─────────────────────────────────────────────────────
 
     @router.get("/api/site-health")

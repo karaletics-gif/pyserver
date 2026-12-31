@@ -363,6 +363,8 @@ def render_block(block: dict[str, Any], *, context: dict[str, Any] | None = None
     else:
         rendered = inner_rendered
 
+    from blocks.interactivity import apply_block_bindings
+    rendered = apply_block_bindings(attrs, rendered, ctx)
     return hooks.apply_filters("render_block", rendered, block)
 
 

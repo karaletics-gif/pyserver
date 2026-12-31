@@ -99,8 +99,8 @@
 | Editorial Author / Publish Date / Slug / Excerpt / SEO editing for ALL post types | `post.php` sidebar controls | 🟡 Mostly Done | Admin `post_edit.html` now includes excerpt, slug, status, schedule, password, featured image, parent, menu order, template, SEO, custom fields & revisions (Phase 1.3); author dropdown still pending. |
 | Front-End Post Preview (draft/pending/unsaved) | `?preview=true` with nonce/capability check | ✅ Implemented | Capability-checked preview skipping view count increment (Phase 1.3, smoke tested). |
 | Featured Image (`_thumbnail_id`) | Post Thumbnail support + theme helper | ✅ Implemented | `_thumbnail_id` selector in editors + rendered on single/page/index in both themes (Phase 1.3, smoke tested). |
-| Editorial Notes & Emoji Reactions | WP 6.9–7.2 block/editorial Notes + reactions | ❌ Missing | P3 | Optional collaborative review comments tied to posts/blocks without appearing publicly. |
-| Random Content Redirect (`/random/`) | WP 7.2 built-in `/random/` endpoint with type/category/tag query args & filter | ❌ Missing | P3 | Small, clean addition in `app.py` once taxonomies exist. |
+| Editorial Notes & Emoji Reactions | WP 6.9–7.2 block/editorial Notes + reactions | ✅ Implemented | P3 | `blocks/notes.py` + `/api/posts/<post_id>/notes` & `/react` (`edit_posts`, Phase 4.3, smoke tested). |
+| Random Content Redirect (`/random/`) | WP 7.2 built-in `/random/` endpoint with type/category/tag query args & filter | ✅ Implemented | P3 | `/random` & `/random/` in `app.py` with `type`/`category`/`tag` & `random.candidates` filter (Phase 4.3, smoke tested). |
 | Ping/Trackback status per post | `comment_status`, `ping_status` UI toggles | 🟡 Schema Only | P2 | Columns exist in `py_posts`; no UI toggle or enforcement. |
 | Extended `register_post_type()` options | `hierarchical`, `supports`, `has_archive`, `rewrite`, `taxonomies`, `show_in_rest`, `capability_type`, `menu_icon`, `labels` | 🟡 Partial | P1 | `cms/content/post_types.py` supports basic labels/urls only; add archive routes, taxonomy attachment, REST exposure, and capability mapping. |
 
@@ -193,7 +193,7 @@
 | Remote Theme Directory Browser & Theme Auto-Updates | Browse/search/install themes from a registry API; check updates & one-click update with rollback | ❌ Missing | P2 | Currently upload `.zip` and create child theme only. |
 | Theme Feature Support Declarations & Post Thumbnails/Feeds/HTML5 | `add_theme_support()` (`title-tag`, `post-thumbnails`, `custom-logo`, `custom-header`, `custom-background`, `automatic-feed-links`, `html5`, `editor-styles`, `wp-block-styles`, `responsive-embeds`, `align-wide`) | 🟡 Partial | P2 | Only `THEME_SUPPORTS` string set exists for hiding Customize/Menus/Widgets screens. |
 | Child Theme Multi-Level Safety & Delete Guard | Prevent deleting parent of *any* child theme; `get_template_directory()` vs `get_stylesheet_directory()` helpers | 🟡 Partial | P1 | Delete guard implemented in `blocks/theme_loader.py` (smoke tested); directory helpers still pending. |
-| Native Admin SVG Icon API | Public reusable SVG icon registry for admin menu/bar/UI (WP 7.1–7.2) | ❌ Missing | P3 | Replace raw Unicode symbols (`\u2302`, `\u270e`, etc.) in `modules/admin/menu.py` with crisp accessible inline SVGs. |
+| Native Admin SVG Icon API | Public reusable SVG icon registry for admin menu/bar/UI (WP 7.1–7.2) | ✅ Implemented | P3 | `blocks/icons.py` (12 accessible inline SVGs) + `GET /api/icons` (Phase 4.3, smoke tested). |
 | Template Part / Partial Asset Helpers & Nested Assets | Multi-segment `/themes/<slug>/assets/<subpath>` route + cache-busting `?ver=` query strings | 🟡 Partial | P1 | Nested route `/themes/<slug>/assets/<path:filename>` implemented (smoke tested); `?ver=` cache-busting still pending. |
 
 ---
@@ -232,7 +232,7 @@
 | **Admin AJAX & Admin Post Handlers** | `admin-ajax.php` (`action` dispatch w/ auth + `nopriv` hooks) & `admin-post.php` | ❌ Missing | P2 | Standardized endpoints for plugins/themes without manually wiring routes. |
 | **Frontend Admin Toolbar (Admin Bar)** | Rendered on public pages for logged-in users (`show_admin_bar_front`), quick Edit Post/Page, Customize, New, Search | ❌ Missing | P2 | Currently top bar only appears inside `/py-admin/`. |
 | **DataViews & DataForm Admin UI** (WP 6.5–7.2) | Sortable/filterable table + grid + list views with persistent view configs & schema-driven forms | ❌ Missing | P3 | Modern replacement for legacy list tables. |
-| **Command Palette** (WP 6.3+) | `Ctrl+K` / `Cmd+K` quick-jump navigation & action runner across admin/editor | ❌ Missing | P3 | Lightweight JS overlay consuming a JSON command registry. |
+| **Command Palette** (WP 6.3+) | `Ctrl+K` / `Cmd+K` quick-jump navigation & action runner across admin/editor | ✅ Implemented | P3 | Capability-filtered `GET /api/commands` + zero-dep `Ctrl+K` modal in `templates/admin/layout.html` (Phase 4.3, smoke tested). |
 | **Maintenance Mode** | `py_options.maintenance` flag already seeded in `init_db.py`! Return `503` + `Retry-After` to visitors while allowing admins through | ✅ Implemented | P1 | Enforced via `_MaintenanceMiddleware` in `app.py` (smoke tested). |
 | **Editor Access & Capability Filtering in `/py-admin`** | Editors/Authors/Contributors access allowed screens; hide unauthorized sidebar links | ✅ Implemented | P1 | Implemented in `modules/admin/menu.py`, `modules/admin/routes.py`, and `templates/admin/index.html` (smoke tested). |
 | **Mobile-Responsive Admin Sidebar & Notices** | Dismissible notices, persistent per-user welcome/notice state, mobile drawer | 🟡 Partial | P2 | Basic CSS media query folds sidebar to 36px icons only. |
@@ -395,8 +395,8 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | --- | --- | --- | --- | --- |
 | **Abilities API** (WP 6.9–7.1) | Standardized registry declaring site capabilities/actions with typed JSON input/output schemas, permission callbacks, PHP/JS/REST discovery (`/wp-abilities/v1/*`), MCP-adapter readiness | ❌ Missing | P3 | Great fit for Python (dataclasses / Pydantic-style validation + hook registry) to expose CMS actions to agents & automation cleanly. |
 | **WP AI Client & Connectors API** (WP 7.0) | Provider-agnostic LLM abstraction (OpenAI, Anthropic, Google, local) + **Settings → Connectors** central key store | ❌ Missing | P3 | Optional plugin/core module with encrypted credential storage. |
-| **HTML API** (WP 6.2–6.7+) | Streaming spec-compliant HTML Tag/HTML Processor (`WP_HTML_Tag_Processor`) for safe markup mutations without brittle regex | ❌ Missing | P3 | Currently `appearance.py` uses `output.lower().find("</head>")` string slicing! |
-| **Script Modules & Import Maps** (WP 6.5+) | Native ES Module dependency graph & `<script type="importmap">` output | ❌ Missing | P3 | Pairs with Interactivity API. |
+| **HTML API** (WP 6.2–6.7+) | Streaming spec-compliant HTML Tag/HTML Processor (`WP_HTML_Tag_Processor`) for safe markup mutations without brittle regex | ✅ Core Done | P3 | `blocks/html_processor.py` (`HTMLTagProcessor` skipping comments/`<script>`/`<style>`, Phase 4.3, smoke tested). |
+| **Script Modules & Import Maps** (WP 6.5+) | Native ES Module dependency graph & `<script type="importmap">` output | ✅ Implemented | P3 | `blocks/interactivity.py` (`register_script_module`, `render_import_map`, Phase 4.3, smoke tested). |
 | **Core Bundled Default Block Theme** | Full modern block theme (equivalent to Twenty Twenty-Five / WP 7.2 *Ipsum*) | ❌ Missing | P3 | Upgrade/add a modern polished accessible default theme. |
 
 ---

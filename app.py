@@ -249,6 +249,31 @@ def post_list(request: Request) -> Response:
     })
     return Response.html(html)
 
+@router.get("/random")
+@router.get("/random/")
+def random_content(request: Request) -> Response:
+    import random as _random
+    from cms.taxonomy.service import get_objects_in_term, get_term
+    ctype = (request.query_string.get("type") or "post").strip().lower()
+    if ctype not in ("post", "page", "all"):
+        ctype = "post"
+    qs = QuerySet(Post).filter(status="published")
+    if ctype != "all":
+        qs = qs.filter(content_type=ctype)
+    candidates = qs.all()
+    for tax, qk in (("category", "category"), ("post_tag", "tag")):
+        slug = (request.query_string.get(qk) or "").strip()
+        if slug:
+            posts_in_term, _tot, _td = get_objects_in_term(tax, slug, status="published", per_page=1000)
+            allowed_ids = {p.id for p in posts_in_term}
+            candidates = [p for p in candidates if p.id in allowed_ids]
+    candidates = hooks.apply_filters("random.candidates", candidates, request)
+    if not candidates:
+        return Response.html(theme_render("404", request, {"page_title": "Not Found"}), status=404)
+    chosen = _random.choice(candidates)
+    target = f"/pages/{chosen.slug}" if chosen.content_type == "page" else f"/posts/{chosen.slug}"
+    return Response.redirect(target, permanent=False)
+
 @router.get("/search")
 def search(request: Request) -> Response:
     from cms.search import search_content

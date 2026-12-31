@@ -50,6 +50,12 @@
     <?py block "content": ?><?py endblock ?>
   </main>
 </div>
+<div id="py-cmd-palette" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100001;align-items:flex-start;justify-content:center;padding-top:12vh" role="dialog" aria-modal="true" aria-label="Command palette">
+  <div style="background:#fff;width:90%;max-width:480px;border-radius:6px;box-shadow:0 12px 36px rgba(0,0,0,.25);padding:12px">
+    <input id="py-cmd-input" type="search" placeholder="Jump to… (Esc to close)" style="width:100%;padding:8px 10px;border:1px solid #8c8f94;border-radius:3px">
+    <ul id="py-cmd-list" style="list-style:none;margin:8px 0 0;padding:0;max-height:260px;overflow:auto"></ul>
+  </div>
+</div>
 <script>
 (function () {
   var body = document.body, key = "py-admin-folded";
@@ -58,6 +64,32 @@
     body.classList.toggle("folded");
     localStorage.setItem(key, body.classList.contains("folded") ? "1" : "0");
   });
+  var pal = document.getElementById("py-cmd-palette");
+  var inp = document.getElementById("py-cmd-input");
+  var ul = document.getElementById("py-cmd-list");
+  var cmds = null;
+  function render(q) {
+    ul.innerHTML = "";
+    (cmds || []).filter(function (c) { return !q || c.label.toLowerCase().indexOf(q.toLowerCase()) !== -1; }).forEach(function (c) {
+      var li = document.createElement("li");
+      var a = document.createElement("a");
+      a.href = c.url; a.textContent = c.label;
+      a.style.cssText = "display:block;padding:8px 10px;text-decoration:none;color:#1d2327;border-radius:3px";
+      li.appendChild(a); ul.appendChild(li);
+    });
+  }
+  function openPal() {
+    pal.hidden = false; pal.style.display = "flex"; inp.value = ""; inp.focus();
+    if (cmds) return render("");
+    fetch("/api/commands").then(function (r) { return r.json(); }).then(function (d) { cmds = d.data || []; render(""); });
+  }
+  function closePal() { pal.hidden = true; pal.style.display = "none"; }
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); pal.hidden ? openPal() : closePal(); }
+    else if (e.key === "Escape" && !pal.hidden) { closePal(); }
+  });
+  inp.addEventListener("input", function () { render(inp.value); });
+  pal.addEventListener("click", function (e) { if (e.target === pal) closePal(); });
 })();
 </script>
 </body>
