@@ -107,6 +107,9 @@ def validate_csrf(request) -> None:
     if request.method in _SAFE_METHODS:
         return
 
+    if getattr(request, "_auth_via_app_password", False):
+        return
+
     from modules.auth.sessions import sessions
     if hasattr(sessions, "uses_header_token") and sessions.uses_header_token(request):
         return

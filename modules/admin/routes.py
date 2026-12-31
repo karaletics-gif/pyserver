@@ -73,11 +73,13 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         from blocks.flash import clear_flash
 
         comment_count = QuerySet(Comment).count()
+        user_scheme = getattr(request.user, "admin_color_scheme", "fresh") or "fresh"
         ctx = {
             "menu": build_menu(request, section, sub),
             "section": section,
             "comment_count": comment_count,
             "admin_url": ADMIN,
+            "admin_color_scheme": user_scheme,
         }
         ctx["bar_left"], ctx["bar_right"] = build_bar(
             request, Setting.get_value("site_name", "PyServer"), comment_count)
@@ -752,59 +754,111 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     @router.any(url("profile"))
     @require_capability("read")
     def profile_page(request: Request) -> Response:
+        from cms.users.avatar import get_avatar_url
+        from database.meta import delete_meta, get_meta, update_meta
         from modules.admin.customizer import clean_url
+        from modules.auth.app_passwords import (
+            create_application_password,
+            list_application_passwords,
+            revoke_all_application_passwords,
+            revoke_application_password,
+        )
         from modules.auth.service import cancel_email_change, get_pending_email_change, request_email_change
         user = request.user
         error = None
+        new_app_pw = None
+        colors = ("fresh", "light", "blue", "coffee", "ectoplasm", "midnight", "ocean", "sunrise")
         if request.method == "POST":
-            if request.form.get("action") == "logout_others":
+            action = request.form.get("action", "")
+            if action == "logout_others":
                 cur_tok = sessions.extract_token(request)
                 removed = sessions.delete_for_user(user.id, exclude_token=cur_tok)
                 return flash_redirect(url("profile"), f"Signed out of {removed} other session(s).", "ok")
-            if request.form.get("action") == "cancel_email_change":
+            if action == "cancel_email_change":
                 cancel_email_change(user.id)
                 return flash_redirect(url("profile"), "Pending email change cancelled.", "ok")
-            email = request.form.get("email", "").strip().lower()
-            if not email or "@" not in email:
-                error = "Enter a valid email address."
-            elif email != user.email:
-                dup = QuerySet(User).filter(email=email).first()
-                if dup and dup.id != user.id:
-                    error = "That email address is already in use."
-            raw_url = request.form.get("user_url", "").strip()
-            safe_url = clean_url(raw_url)
-            if not error and safe_url is None:
-                error = "Website URL must start with /, http://, or https://."
-            if not error:
-                user.first_name = request.form.get("first_name", "").strip()
-                user.last_name = request.form.get("last_name", "").strip()
-                user.nickname = request.form.get("nickname", "").strip() or user.name
-                user.display_name = request.form.get("display_name", "").strip() or user.nickname
-                user.name = user.display_name
-                user.user_url = safe_url or ""
-                user.bio = request.form.get("bio", "").strip()
-                user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
-                user.save()
-                if email != user.email:
-                    host = request.header("Host", f"{config.HOST}:{config.PORT}")
-                    proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
-                    try:
-                        request_email_change(user, email, base_url=f"{proto}://{host}")
-                        return flash_redirect(
-                            url("profile"),
-                            f"Profile saved. Check {email} to confirm your new email address.",
-                            "ok",
-                        )
-                    except AuthError as exc:
-                        return flash_redirect(url("profile"), str(exc), "err")
-                return flash_redirect(url("profile"), "Profile updated.", "ok")
+            if action == "add_meta":
+                mk = request.form.get("meta_key", "").strip()
+                if mk and not mk.startswith("_"):
+                    update_meta("user", user.id, mk, request.form.get("meta_value", ""))
+                    return flash_redirect(url("profile"), "Custom field saved.", "ok")
+                return flash_redirect(url("profile"), "Meta key must be non-empty and cannot start with '_'.", "err")
+            if action == "delete_meta":
+                mk = request.form.get("meta_key", "")
+                if mk and not mk.startswith("_"):
+                    delete_meta("user", user.id, mk)
+                return flash_redirect(url("profile"), "Custom field deleted.", "ok")
+            if action == "create_app_password":
+                ap_name = request.form.get("app_password_name", "").strip()
+                try:
+                    raw_pw, info = create_application_password(user.id, ap_name)
+                    new_app_pw = {"name": info["name"], "password": raw_pw}
+                except ValueError as exc:
+                    error = str(exc)
+            elif action == "revoke_app_password":
+                revoke_application_password(user.id, request.form.get("app_password_uuid", ""))
+                return flash_redirect(url("profile"), "Application password revoked.", "ok")
+            elif action == "revoke_all_app_passwords":
+                count = revoke_all_application_passwords(user.id)
+                return flash_redirect(url("profile"), f"Revoked {count} application password(s).", "ok")
+            else:
+                email = request.form.get("email", "").strip().lower()
+                if not email or "@" not in email:
+                    error = "Enter a valid email address."
+                elif email != user.email:
+                    dup = QuerySet(User).filter(email=email).first()
+                    if dup and dup.id != user.id:
+                        error = "That email address is already in use."
+                raw_url = request.form.get("user_url", "").strip()
+                safe_url = clean_url(raw_url)
+                if not error and safe_url is None:
+                    error = "Website URL must start with /, http://, or https://."
+                chosen_color = request.form.get("admin_color_scheme", user.admin_color_scheme or "fresh")
+                if not error and chosen_color not in colors:
+                    error = "Choose a valid admin color scheme."
+                if not error:
+                    user.first_name = request.form.get("first_name", "").strip()
+                    user.last_name = request.form.get("last_name", "").strip()
+                    user.nickname = request.form.get("nickname", "").strip() or user.name
+                    user.display_name = request.form.get("display_name", "").strip() or user.nickname
+                    user.name = user.display_name
+                    user.user_url = safe_url or ""
+                    user.bio = request.form.get("bio", "").strip()
+                    user.admin_color_scheme = chosen_color
+                    if "rich_editing_present" in request.form:
+                        user.rich_editing = int(request.form.get("disable_visual_editor") != "1")
+                    user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
+                    user.save()
+                    if email != user.email:
+                        host = request.header("Host", f"{config.HOST}:{config.PORT}")
+                        proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
+                        try:
+                            request_email_change(user, email, base_url=f"{proto}://{host}")
+                            return flash_redirect(
+                                url("profile"),
+                                f"Profile saved. Check {email} to confirm your new email address.",
+                                "ok",
+                            )
+                        except AuthError as exc:
+                            return flash_redirect(url("profile"), str(exc), "err")
+                    return flash_redirect(url("profile"), "Profile updated.", "ok")
         section = "users" if can(user, "list_users") else "profile"
         pending = get_pending_email_change(user.id)
+        raw_meta = get_meta("user", user.id)
         return page(
             request, "profile.html", section, "profile",
             profile_user=user, error=error,
+            avatar_url=get_avatar_url(user, size=72),
             pending_email=pending["new_email"] if pending else "",
             session_count=sessions.count_for_user(user.id),
+            admin_color_options=[
+                ("fresh", "Default"), ("light", "Light"), ("blue", "Blue"),
+                ("coffee", "Coffee"), ("ectoplasm", "Ectoplasm"),
+                ("midnight", "Midnight"), ("ocean", "Ocean"), ("sunrise", "Sunrise"),
+            ],
+            user_meta={k: v for k, v in raw_meta.items() if not k.startswith("_")},
+            app_passwords=list_application_passwords(user.id),
+            new_app_pw=new_app_pw,
         )
 
     # ── Tools and settings ───────────────────────────────────────────────────

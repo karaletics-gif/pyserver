@@ -7,6 +7,7 @@
   <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
   <div class="form-field"><input type="text" name="title" placeholder="Add title" style="width:100%;font-size:20px;padding:6px 10px" value="<?= form.get('title', item.title if item else '') ?>" required></div>
   <div class="form-field">
+    <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
     <div class="py-editor-toolbar" role="toolbar" aria-label="Formatting" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
       <button type="button" class="button" data-wrap="strong"><strong>B</strong></button>
       <button type="button" class="button" data-wrap="em"><em>I</em></button>
@@ -19,10 +20,15 @@
       <button type="button" class="button" data-insert="button">[button]</button>
       <button type="button" class="button" id="py-preview-toggle" data-csrf="<?= csrf_token ?>">Preview</button>
     </div>
+    <?py end ?>
     <textarea id="body" name="body" rows="14" placeholder="Content"><?= form.get('body', item.body if item else '') ?></textarea>
+    <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
     <div id="py-preview-pane" hidden style="border:1px solid #c3c4c7;background:#fff;padding:14px;margin-top:8px"></div>
+    <?py end ?>
   </div>
+  <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
   <script>(function(){var ta=document.getElementById("body"),pv=document.getElementById("py-preview-pane"),btn=document.getElementById("py-preview-toggle");function ins(pre,suf,fb){var s=ta.selectionStart,e=ta.selectionEnd,sel=ta.value.slice(s,e)||fb;ta.value=ta.value.slice(0,s)+pre+sel+suf+ta.value.slice(e);ta.focus();ta.setSelectionRange(s+pre.length,s+pre.length+sel.length);}document.querySelectorAll(".py-editor-toolbar button[data-wrap]").forEach(function(b){b.addEventListener("click",function(){var t=b.dataset.wrap;ins("<"+t+">","</"+t+">","text");});});document.querySelectorAll(".py-editor-toolbar button[data-insert]").forEach(function(b){b.addEventListener("click",function(){var k=b.dataset.insert;if(k==="link")ins('<a href="https://">','</a>',"link text");else if(k==="list")ins("<ul>\n  <li>","</li>\n</ul>","item");else if(k==="note")ins('[note type="info"]',"[/note]","Heads up!");else if(k==="button")ins('[button url="/"]',"[/button]","Read more");});});if(btn){btn.addEventListener("click",function(){if(!pv.hidden){pv.hidden=true;btn.textContent="Preview";return;}fetch("/content/preview",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":btn.dataset.csrf},body:JSON.stringify({body:ta.value})}).then(function(r){return r.json();}).then(function(d){pv.innerHTML=d.html||"";pv.hidden=false;btn.textContent="Hide preview";});});}})();</script>
+  <?py end ?>
   <div class="form-field"><label for="excerpt">Excerpt</label><textarea id="excerpt" name="excerpt" rows="2"><?= form.get('excerpt', item.excerpt if item else '') ?></textarea></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
     <div class="form-field"><label for="slug">Slug</label><input type="text" id="slug" name="slug" style="width:100%" value="<?= form.get('slug', item.slug if item else '') ?>"></div>

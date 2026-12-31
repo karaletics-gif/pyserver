@@ -54,8 +54,17 @@ class AuthMiddleware:
         self._router = router
 
     def dispatch(self, request):
-        # Resolve and attach user
+        # Resolve and attach user (cookie/header session first, then Application Password Basic Auth)
         user = get_current_user(request)
+        if user is None:
+            from modules.auth.app_passwords import extract_basic_auth, verify_application_password
+            creds = extract_basic_auth(request)
+            if creds is not None:
+                client_ip = request.header("X-Forwarded-For", "").split(",")[0].strip() if hasattr(request, "header") else ""
+                ap_user = verify_application_password(creds[0], creds[1], client_ip=client_ip)
+                if ap_user is not None:
+                    user = ap_user
+                    request._auth_via_app_password = True
         request.user             = user
         request.is_authenticated = user is not None
         request.is_admin         = user is not None and getattr(user, "role", "") == "admin"

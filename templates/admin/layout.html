@@ -6,7 +6,7 @@
   <title><?py block "title": ?>Dashboard<?py endblock ?> &lsaquo; <?= site_name ?> &#8212; PyServer</title>
   <link rel="stylesheet" href="/py-admin/assets/admin.css">
 </head>
-<body class="py-admin">
+<body class="py-admin color-scheme-<?= locals().get('admin_color_scheme', 'fresh') ?>">
 <div id="adminbar">
   <a class="logo" href="/py-admin/index.py" title="PyServer">Py</a>
   <?py for b in bar_left: ?>

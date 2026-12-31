@@ -2,10 +2,12 @@
 <?py block "title": ?>Profile<?py endblock ?>
 <?py block "content": ?>
 <h1 class="heading">Profile</h1>
+<?py if locals().get("avatar_url"): ?><img src="<?= avatar_url ?>" alt="Avatar" width="48" height="48" style="border-radius:50%;vertical-align:middle;margin-left:8px"><?py end ?>
 <?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
 <section class="card"><h2>Your Details</h2><div class="inside">
   <form method="POST" action="/py-admin/profile.py">
     <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="rich_editing_present" value="1">
     <div class="form-field"><label>Username</label><input type="text" class="regular-text" value="<?= profile_user.user_login or profile_user.email ?>" disabled></div>
     <div class="form-field"><label for="first_name">First Name</label><input type="text" id="first_name" name="first_name" class="regular-text" value="<?= profile_user.first_name or '' ?>"></div>
     <div class="form-field"><label for="last_name">Last Name</label><input type="text" id="last_name" name="last_name" class="regular-text" value="<?= profile_user.last_name or '' ?>"></div>
@@ -19,10 +21,57 @@
     </div>
     <div class="form-field"><label for="user_url">Website</label><input type="text" id="user_url" name="user_url" class="regular-text" value="<?= profile_user.user_url or '' ?>"></div>
     <div class="form-field"><label for="bio">Biographical Info</label><textarea id="bio" name="bio" rows="4"><?= profile_user.bio or '' ?></textarea></div>
+    <div class="form-field"><label for="admin_color_scheme">Admin Color Scheme</label>
+      <select id="admin_color_scheme" name="admin_color_scheme">
+        <?py for val, lbl in locals().get("admin_color_options", []): ?><option value="<?= val ?>"<?py if (profile_user.admin_color_scheme or 'fresh') == val: ?> selected<?py end ?>><?= lbl ?></option><?py end ?>
+      </select>
+    </div>
+    <div class="form-field"><label><input type="checkbox" name="disable_visual_editor" value="1"<?py if not getattr(profile_user, "rich_editing", 1): ?> checked<?py end ?>> Disable the formatting toolbar when writing</label></div>
     <div class="form-field"><label><input type="checkbox" name="show_admin_bar_front" value="1"<?py if profile_user.show_admin_bar_front: ?> checked<?py end ?>> Show Toolbar when viewing site</label></div>
     <button class="button button-primary">Update Profile</button>
     <a class="button" href="/account/password">Change Password</a>
   </form>
+</div></section>
+
+<section class="card"><h2>Custom User Meta</h2><div class="inside">
+  <?py if locals().get("user_meta"): ?>
+  <table class="wp-list-table" style="margin-bottom:12px"><thead><tr><th>Key</th><th>Value</th><th>Action</th></tr></thead><tbody>
+    <?py for k, vals in user_meta.items(): ?>
+    <tr><td><code><?= k ?></code></td><td><?= ", ".join(str(v) for v in vals) ?></td><td>
+      <form class="inline" method="POST" action="/py-admin/profile.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete_meta"><input type="hidden" name="meta_key" value="<?= k ?>"><button class="button-link-delete">Delete</button></form>
+    </td></tr>
+    <?py end ?>
+  </tbody></table>
+  <?py else: ?><p class="muted">No custom user meta fields yet.</p><?py end ?>
+  <form method="POST" action="/py-admin/profile.py" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="add_meta">
+    <input type="text" name="meta_key" placeholder="key" required><input type="text" name="meta_value" placeholder="value">
+    <button class="button" type="submit">Add / Update Field</button>
+  </form>
+</div></section>
+
+<section class="card"><h2>Application Passwords</h2><div class="inside">
+  <?py if locals().get("new_app_pw"): ?>
+    <div class="notice notice-success"><p>Your new password for <strong><?= new_app_pw['name'] ?></strong> is: <code><?= new_app_pw['password'] ?></code><br><span class="muted">Save this now — it will not be shown again.</span></p></div>
+  <?py end ?>
+  <form method="POST" action="/py-admin/profile.py" class="search-box" style="margin-bottom:12px">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="create_app_password">
+    <input type="text" name="app_password_name" placeholder="New application name (e.g. CLI Client)" required>
+    <button class="button button-primary" type="submit">Add New Application Password</button>
+  </form>
+  <?py if locals().get("app_passwords"): ?>
+  <table class="wp-list-table"><thead><tr><th>Name</th><th>Created</th><th>Last Used</th><th>Action</th></tr></thead><tbody>
+    <?py for ap in app_passwords: ?>
+    <tr><td><strong><?= ap['name'] ?></strong></td><td><?= (ap['created'] or '')[:16] ?></td><td><?= (ap['last_used'] or 'Never')[:16] ?></td><td>
+      <form class="inline" method="POST" action="/py-admin/profile.py"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="revoke_app_password"><input type="hidden" name="app_password_uuid" value="<?= ap['uuid'] ?>"><button class="button-link-delete">Revoke</button></form>
+    </td></tr>
+    <?py end ?>
+  </tbody></table>
+  <form method="POST" action="/py-admin/profile.py" style="margin-top:10px">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="revoke_all_app_passwords">
+    <button class="button" type="submit">Revoke All Application Passwords</button>
+  </form>
+  <?py else: ?><p class="muted">No application passwords created yet.</p><?py end ?>
 </div></section>
 
 <section class="card"><h2>Sessions</h2><div class="inside">

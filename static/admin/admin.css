@@ -1,4 +1,13 @@
 :root { --bar:#1d2327; --side:#1d2327; --side-sub:#2c3338; --accent:#3858e9; --accent-d:#2a45c0; --link:#2145e6; --bg:#f0f0f1; --line:#c3c4c7; --text:#1d2327; --muted:#646970 }
+body.color-scheme-light { --bar:#e5e5e5; --side:#e5e5e5; --side-sub:#d6d6d6; --accent:#04a4cc; --accent-d:#037d9c; --link:#047c9b }
+body.color-scheme-light #adminbar, body.color-scheme-light #adminbar a, body.color-scheme-light #adminbar button, body.color-scheme-light #sidebar li > a { color:#222 }
+body.color-scheme-light #sidebar .submenu a { color:#444 }
+body.color-scheme-blue { --bar:#23546c; --side:#23546c; --side-sub:#1b4154; --accent:#e1a948; --accent-d:#c58c2a; --link:#23546c }
+body.color-scheme-coffee { --bar:#46403c; --side:#59524c; --side-sub:#46403c; --accent:#c7a589; --accent-d:#a98465; --link:#705a47 }
+body.color-scheme-ectoplasm { --bar:#413256; --side:#523f6d; --side-sub:#413256; --accent:#a3b745; --accent-d:#849630; --link:#523f6d }
+body.color-scheme-midnight { --bar:#26292c; --side:#363b3f; --side-sub:#26292c; --accent:#e14d43; --accent-d:#bd372e; --link:#c44f45 }
+body.color-scheme-ocean { --bar:#627c83; --side:#738e96; --side-sub:#627c83; --accent:#9ebaa0; --accent-d:#7d9d7f; --link:#4a6b73 }
+body.color-scheme-sunrise { --bar:#b43c38; --side:#cf4944; --side-sub:#b43c38; --accent:#dd823b; --accent-d:#bf6927; --link:#b43c38 }
 * { box-sizing: border-box }
 html, body { margin: 0; padding: 0 }
 body.py-admin { background: var(--bg); color: var(--text); font: 13px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif }

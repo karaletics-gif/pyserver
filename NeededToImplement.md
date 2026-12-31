@@ -31,7 +31,7 @@
 
 | # | WordPress Domain | PyServer Status | Summary of Gap |
 | --- | --- | --- | --- |
-| 1 | Roles, Capabilities & Users | 🟡 Mostly Done | Full 6 roles, 40+ caps, `meta_cap` ownership, User CRUD/delete/reassign/bulk, profile, session revoke, username login, registration toggle & `default_role` implemented (Phase 1.1); still missing password reset, email verification, Gravatar, Application Passwords, User Meta UI, admin color scheme CSS. |
+| 1 | Roles, Capabilities & Users | ✅ Core Done | Full 6 roles, 40+ caps, `meta_cap` ownership, User CRUD/delete/reassign/bulk, profile, session revoke, username login, registration toggle, password reset, email verification, Gravatar, User Meta UI, Application Passwords, color schemes, `rich_editing`, and unified `/login` hooks implemented (Phases 1.1, 1.5, 1.6, smoke tested). |
 | 2 | Content Lifecycle & Workflow | ✅ Mostly Done | Full statuses (`future`, `pending`, `private`, `trash`), soft-delete/restore/empty-trash, password protection, sticky posts, page hierarchy & templates, Featured Image, Custom Fields UI, autosaves, revision diff, preview, bulk/quick edit implemented (Phase 1.3, smoke tested); still missing cron 30-day purge, date filter, revision cap, post formats, Notes, `/random/`. |
 | 3 | Taxonomies (Categories & Tags) | ✅ Implemented | Full service, registry, hierarchical Categories, flat Tags, custom taxonomies, Term Meta, converter, admin UI, editor checkboxes/tags, public archives, and REST API implemented (Phase 1.2, smoke tested). |
 | 4 | Comments, Moderation & Pings | 🟡 Read-Only | `py_comments`/`py_commentmeta` exist and admin lists comments; no submit form, nesting, moderation, spam, trash, notifications, trackbacks, or pingbacks. |
@@ -69,12 +69,12 @@
 | Email Change Verification & New-User Activation | Confirmation email before updating `user_email`, invite/set-password link | 🟡 Mostly Done | Self-service email change verification via `py_usermeta._pending_email_change` & `/account/verify-email` implemented (Phase 1.5, smoke tested); new-user invite link still pending. |
 | Membership Toggle & Default Role setting | `users_can_register`, `default_role` options | ✅ Implemented | P1 | Wired into General Settings (`POST /py-admin/options-general.py` + `/admin/settings`) and `/register` (smoke tested). |
 | Username (`user_login`) login support | Login via username or email | ✅ Implemented | P2 | `login()` and both `/login` & `/py-login` forms accept email or `user_login` (smoke tested). |
-| User Avatars / Gravatar + Custom Avatar | `get_avatar()`, Gravatar hash & rating settings | ❌ Missing | P2 | Add avatar helper in `cms/users/avatar.py` + Discussion avatar settings. |
+| User Avatars / Gravatar + Custom Avatar | `get_avatar()`, Gravatar hash & rating settings | ✅ Implemented | `cms/users/avatar.py` (SHA-256 Gravatar URL + `avatar.url` filter + lazy `<img>` helper) wired into profile & user edit (Phase 1.6, smoke tested). |
 | Active Sessions Management UI ("Log Out Everywhere Else") | `profile.php` session tokens | 🟡 Partial | P2 | Implemented on `/py-admin/profile.py` using in-memory `SessionStore` (smoke tested); persistent DB/Redis session store still pending. |
-| Application Passwords | `wp-admin/authorize-application.php`, `_application_passwords` usermeta | ❌ Missing | P2 | Needed for REST API clients, mobile apps, and headless publishing without cookies/CSRF. |
-| User Meta API & Custom Profile Fields UI | `get_user_meta()` / `update_user_meta()` / `py_usermeta` | 🟡 Schema Only | P1 | `UserMeta` model exists but no helper API or UI exposes it. |
+| Application Passwords | `wp-admin/authorize-application.php`, `_application_passwords` usermeta | ✅ Implemented | `modules/auth/app_passwords.py`, CSRF-exempt HTTP Basic Auth, `/py-admin/profile.py` UI, and `/api/users/me/application-passwords` (Phase 1.6, smoke tested). |
+| User Meta API & Custom Profile Fields UI | `get_user_meta()` / `update_user_meta()` / `py_usermeta` | ✅ Implemented | Backed by `database/meta.py` + Custom User Meta add/delete UI on `/py-admin/profile.py` & `/py-admin/users/<uid>/edit` (Phase 1.6, smoke tested). |
 | WP 6.8+ bcrypt (`$wp$2y$`) password import compatibility | `wp_hash_password()` / `wp_check_password()` | 🟡 Partial | P2 | Optional `_verify_wp_bcrypt()` added in `modules/auth/passwords.py` (activates when `bcrypt` package is installed; add dependency & test if importing WP 6.8+ DBs). |
-| Admin Personal Options enforcement | `admin_color_scheme`, `rich_editing`, `comment_shortcuts`, `show_admin_bar_front` | 🔧 Stored Only | P2 | Saved in `py_users` by `admin_edit_user` but ignored everywhere in UI. Apply CSS color schemes, editor toggle, frontend admin bar, and shortcuts. |
+| Admin Personal Options enforcement | `admin_color_scheme`, `rich_editing`, `comment_shortcuts`, `show_admin_bar_front` | 🟡 Mostly Done | All 8 `admin_color_scheme` CSS palettes & `rich_editing` toggle enforced across `/py-admin` and all 3 editors (Phase 1.6, smoke tested); `comment_shortcuts` & frontend admin bar pending Phase 2. |
 | Role Editor / Custom Roles API | `add_role()`, `remove_role()`, `get_role()` | ✅ Implemented | P2 | Added `register_role()`, `remove_role()`, and `auth.role_capabilities` filter (in-memory; smoke tested). |
 
 ---
@@ -267,7 +267,7 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | `/wp/v2/comments` & `/comments/<id>` | ❌ Missing | P1 | Create, list (filtered by post/status), moderate, delete. |
 | `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ✅ Implemented (`/api/*`) | P1 | `/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<tax>` full CRUD + `?category=`/`?tag=` post filter (smoke tested). |
 | `/wp/v2/users`, `/users/<id>`, `/users/me` | ❌ Missing | P1 | User management + safe public author listing. |
-| `/wp/v2/users/<id>/application-passwords` | ❌ Missing | P2 | Create/list/revoke Application Passwords. |
+| `/wp/v2/users/<id>/application-passwords` | ✅ Implemented (`/api/users/me/...`) | P2 | `GET /api/users/me`, `GET/POST /api/users/me/application-passwords`, `DELETE /api/users/me/application-passwords/<uuid>` + HTTP Basic Auth (Phase 1.6, smoke tested). |
 | `/wp/v2/types`, `/wp/v2/statuses` | ❌ Missing | P2 | Post type and post status metadata discovery. |
 | `/wp/v2/settings` (GET + POST/PUT) | 🟡 Read-Only | P2 | Currently `GET /api/settings` only; no authenticated updates. |
 | `/wp/v2/themes`, `/wp/v2/plugins` | ❌ Missing | P2 | List/inspect/activate/install themes & plugins. |

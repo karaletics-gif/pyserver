@@ -634,21 +634,50 @@ def cms_page(request: Request, slug_path: str) -> Response:
 def login_page(request: Request) -> Response:
     from modules.auth.login_page import safe_next
     next_url = safe_next(request.query_string.get("next") or request.form.get("next"))
-    if request.user: return Response.redirect(next_url or "/dashboard")
+    if request.user:
+        dest = hooks.apply_filters("auth.login.redirect", next_url or "/dashboard", request.user, request)
+        return Response.redirect(safe_next(dest) or next_url or "/dashboard")
     if request.method == "GET":
         resp = Response.html("")
         tok = issue_anon_csrf(request, resp)
-        resp.body = admin_render("login.html", request, {"prefill_email": "", "csrf_token": tok})
+        resp.body = admin_render("login.html", request, {
+            "prefill_email": "", "csrf_token": tok,
+            "form_before": hooks.apply_filters("auth.login.form_before", "", request),
+            "form_after": hooks.apply_filters("auth.login.form_after", "", request),
+        })
         return resp
-    email = request.form.get("email", "")
+    form = dict(request.form)
+    email = form.get("email", "")
     try:
-        user, token = auth_login(email, request.form.get("password",""))
+        hooks.run_hook("auth.login.before", request, form)
+        errors = hooks.apply_filters("auth.login.validate", [], form, request)
+        if errors:
+            raise AuthError(" ".join(errors))
+        creds = hooks.apply_filters(
+            "auth.login.credentials",
+            {"email": email, "password": form.get("password", "")},
+            request,
+        )
+        email = creds["email"]
+        user, token = auth_login(creds["email"], creds["password"])
+        verdict = hooks.apply_filters("auth.login.allowed", True, user, request)
+        if verdict is not True:
+            sessions.delete(token)
+            raise AuthError(verdict if isinstance(verdict, str) else "Sign in is not permitted.")
     except AuthError as e:
-        return Response.html(admin_render("login.html", request,
-                                          {"error": str(e), "prefill_email": email}))
-    resp = Response.redirect(next_url or "/dashboard")
+        message = hooks.apply_filters("auth.login.error_message", str(e), e, request)
+        hooks.run_hook("auth.login.failed", email, message, request)
+        return Response.html(admin_render("login.html", request, {
+            "error": message, "prefill_email": email,
+            "form_before": hooks.apply_filters("auth.login.form_before", "", request),
+            "form_after": hooks.apply_filters("auth.login.form_after", "", request),
+        }))
+    hooks.run_hook("auth.login.after", user, request)
+    default_dest = next_url or "/dashboard"
+    chosen = hooks.apply_filters("auth.login.redirect", default_dest, user, request)
+    resp = Response.redirect(safe_next(chosen) or default_dest)
     resp.set_cookie(sessions.make_cookie(token, request=request))
-    return resp
+    return hooks.apply_filters("auth.login.response", resp, user, request)
 
 @router.any("/register")
 def register_page(request: Request) -> Response:
@@ -840,6 +869,8 @@ def legacy_admin_route(request: Request) -> Response:
 @router.any("/py-admin/users/<uid>/edit")
 @require_capability("manage_users")
 def admin_edit_user(request: Request, uid: str) -> Response:
+    from cms.users.avatar import get_avatar_url
+    from database.meta import delete_meta, get_meta, update_meta
     try:
         user = QuerySet(User).get(id=int(uid))
     except (ValueError, User.DoesNotExist, User.MultipleObjectsReturned):
@@ -848,40 +879,57 @@ def admin_edit_user(request: Request, uid: str) -> Response:
     error = None
     saved = False
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
-        if not email or "@" not in email:
-            error = "Enter a valid email address."
+        action = request.form.get("action", "")
+        if action == "add_meta":
+            mk = request.form.get("meta_key", "").strip()
+            if mk and not mk.startswith("_"):
+                update_meta("user", user.id, mk, request.form.get("meta_value", ""))
+                saved = True
+            else:
+                error = "Meta key must be non-empty and cannot start with '_'."
+        elif action == "delete_meta":
+            mk = request.form.get("meta_key", "")
+            if mk and not mk.startswith("_"):
+                delete_meta("user", user.id, mk)
+                saved = True
         else:
-            duplicate = QuerySet(User).filter(email=email).first()
-            if duplicate and duplicate.id != user.id:
-                error = "That email address is already used by another account."
-        color = request.form.get("admin_color_scheme", "fresh")
-        colors = {"fresh", "light", "blue", "coffee", "ectoplasm", "midnight", "ocean", "sunrise"}
-        if not error and color not in colors:
-            error = "Choose a valid admin color scheme."
-        from modules.admin.customizer import clean_url
-        raw_url = request.form.get("user_url", "").strip()
-        safe_url = clean_url(raw_url)
-        if not error and safe_url is None:
-            error = "Website URL must start with /, http://, or https://."
-        if not error:
-            user.first_name = request.form.get("first_name", "").strip()
-            user.last_name = request.form.get("last_name", "").strip()
-            user.nickname = request.form.get("nickname", "").strip() or user.name
-            user.display_name = request.form.get("display_name", "").strip() or user.nickname
-            user.name = user.display_name
-            user.email = email
-            user.user_url = safe_url or ""
-            user.bio = request.form.get("bio", "").strip()
-            user.rich_editing = int(request.form.get("disable_visual_editor") != "1")
-            user.admin_color_scheme = color
-            user.comment_shortcuts = int(request.form.get("comment_shortcuts") == "1")
-            user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
-            user.save()
-            saved = True
+            email = request.form.get("email", "").strip().lower()
+            if not email or "@" not in email:
+                error = "Enter a valid email address."
+            else:
+                duplicate = QuerySet(User).filter(email=email).first()
+                if duplicate and duplicate.id != user.id:
+                    error = "That email address is already used by another account."
+            color = request.form.get("admin_color_scheme", "fresh")
+            colors = {"fresh", "light", "blue", "coffee", "ectoplasm", "midnight", "ocean", "sunrise"}
+            if not error and color not in colors:
+                error = "Choose a valid admin color scheme."
+            from modules.admin.customizer import clean_url
+            raw_url = request.form.get("user_url", "").strip()
+            safe_url = clean_url(raw_url)
+            if not error and safe_url is None:
+                error = "Website URL must start with /, http://, or https://."
+            if not error:
+                user.first_name = request.form.get("first_name", "").strip()
+                user.last_name = request.form.get("last_name", "").strip()
+                user.nickname = request.form.get("nickname", "").strip() or user.name
+                user.display_name = request.form.get("display_name", "").strip() or user.nickname
+                user.name = user.display_name
+                user.email = email
+                user.user_url = safe_url or ""
+                user.bio = request.form.get("bio", "").strip()
+                user.rich_editing = int(request.form.get("disable_visual_editor") != "1")
+                user.admin_color_scheme = color
+                user.comment_shortcuts = int(request.form.get("comment_shortcuts") == "1")
+                user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
+                user.save()
+                saved = True
 
+    raw_meta = get_meta("user", user.id)
     response = Response.html(admin_render("admin_user.html", request, {
         "edit_user": user,
+        "avatar_url": get_avatar_url(user, size=72),
+        "user_meta": {k: v for k, v in raw_meta.items() if not k.startswith("_")},
         "profile_error": error,
         "profile_saved": saved,
         "admin_color_options": [

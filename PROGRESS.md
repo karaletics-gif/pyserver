@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 18/18 Suites Passing)
+## Test Suite Status (All Green — 19/19 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -25,6 +25,17 @@
 | **Phase 1.3 Lifecycle Smoke** | **`python tests/smoke_phase1_lifecycle.py`** | **PASS (`0`)** |
 | **Phase 1.4 Content Pipeline Smoke** | **`python tests/smoke_phase1_content_pipeline.py`** | **PASS (`0`)** |
 | **Phase 1.5 Mail, HTTP, Cron & Auth Smoke** | **`python tests/smoke_phase1_infra_auth.py`** | **PASS (`0`)** |
+| **Phase 1.6 User Polish Smoke** | **`python tests/smoke_phase1_user_polish.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.6 — Auth & User Polish: Avatars, User Meta, Application Passwords, Color Schemes & Unified Login Hooks)
+
+- [x] Gravatar avatar helper (`cms/users/avatar.py`): SHA-256 normalized email hashing, size clamping (`1..512`), `avatar.url` filter, and escaped `loading="lazy"` HTML helper rendered on `/py-admin/profile.py` and `/py-admin/users/<uid>/edit` — smoke tested
+- [x] Custom User Meta UI (`py_usermeta`) on `/py-admin/profile.py` and `/py-admin/users/<uid>/edit` (add/delete non-`_`-prefixed keys) — smoke tested
+- [x] Application Passwords (`modules/auth/app_passwords.py`): per-password random salt + SHA-256 hashed in `py_usermeta._application_passwords`, shown once at creation, `last_used`/`last_ip` tracking, CSRF-exempt HTTP Basic Auth in `cms/middleware.py` & `blocks/csrf.py`, management UI on `/py-admin/profile.py`, and REST API (`GET /api/users/me`, `GET/POST /api/users/me/application-passwords`, `DELETE /api/users/me/application-passwords/<uuid>`) — smoke tested
+- [x] Admin color scheme CSS enforcement (`fresh`, `light`, `blue`, `coffee`, `ectoplasm`, `midnight`, `ocean`, `sunrise`) across `static/admin/admin.css`, `templates/admin/layout.html`, `modules/admin/routes.py`, and `/py-admin/profile.py` + `rich_editing` enforcement hiding toolbar/preview JS in all 3 editors when disabled — smoke tested
+- [x] Unified `/login` hooks (`app.py`) matching `/py-login` (`auth.login.before`, `validate`, `credentials`, `allowed`, `error_message`, `failed`, `after`, `redirect`, `response`, `form_before`, `form_after`) — smoke tested
 
 ---
 
@@ -144,11 +155,11 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1.6 & Phase 2: Polish, Comments, Media, Discovery & Settings
-1. [x] **Content Lifecycle** — completed in Phase 1.3 (background cron 30-day trash auto-purge, month/year filter, author/date picker in theme editor, revision limit cap, Notes & `/random/` remain in later phases)
-2. [x] **Rich Content & Sanitization Pipeline** — completed in Phase 1.4 (Block Editor/FSE/oEmbed/readability helpers remain in later phases)
+### Next Batch — Phase 2: Interactive CMS, Media, Discovery & Settings
+1. [x] **Content Lifecycle** — completed in Phase 1.3 (background cron 30-day trash auto-purge completed in Phase 1.5)
+2. [x] **Rich Content & Sanitization Pipeline** — completed in Phase 1.4
 3. [x] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`) + Forgot/Reset Password + Email Verification** — completed in Phase 1.5
-4. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
+4. [x] **Remaining Auth/User Polish** — completed in Phase 1.6 (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS, `rich_editing` enforcement, unified `/login` hooks; frontend admin bar & comment shortcuts activate with Comments in Phase 2.1)
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
 6. [ ] **Comments System** (public submission, threaded replies, moderation queue Approve/Pending/Spam/Trash/Reply/Edit, spam/moderation rules, rate limit, email notifications)

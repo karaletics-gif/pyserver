@@ -643,3 +643,47 @@ def register_api_routes(router: Router, loader=None) -> None:
     @router.route("/api/terms/<taxonomy>/<key>", methods=["GET", "PUT", "PATCH", "DELETE"])
     def api_terms_resource(request: Request, taxonomy: str, key: str) -> Response:
         return _term_resource(request, taxonomy, key)
+
+    # ── Current user & Application Passwords API ──────────────────────────────
+
+    @router.get("/api/users/me")
+    def api_users_me(request: Request) -> Response:
+        if err := _require_auth(request):
+            return err
+        from cms.users.avatar import get_avatar_url
+        from modules.auth.permissions import capabilities_for
+        u = request.user
+        return Response.json({"data": {
+            "id": u.id,
+            "username": u.user_login or u.email,
+            "name": u.display_name or u.name,
+            "email": u.email,
+            "role": u.role,
+            "avatar_url": get_avatar_url(u, size=96),
+            "capabilities": sorted(capabilities_for(u.role)),
+        }})
+
+    @router.route("/api/users/me/application-passwords", methods=["GET", "POST"])
+    def api_app_passwords(request: Request) -> Response:
+        if err := _require_auth(request):
+            return err
+        from modules.auth.app_passwords import create_application_password, list_application_passwords
+        if request.method == "POST":
+            raw = request.json
+            if not isinstance(raw, dict) or not isinstance(raw.get("name"), str):
+                return _json_err("'name' is required.", "VALIDATION_ERROR")
+            try:
+                secret, info = create_application_password(request.user.id, raw["name"])
+            except ValueError as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR")
+            return Response.json({"data": {**info, "password": secret}}, status=201)
+        return Response.json({"data": list_application_passwords(request.user.id)})
+
+    @router.route("/api/users/me/application-passwords/<ap_uuid>", methods=["DELETE"])
+    def api_delete_app_password(request: Request, ap_uuid: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        from modules.auth.app_passwords import revoke_application_password
+        if not revoke_application_password(request.user.id, ap_uuid):
+            return _json_err("Application password not found.", "NOT_FOUND", 404)
+        return Response.json({"deleted": True, "uuid": ap_uuid})

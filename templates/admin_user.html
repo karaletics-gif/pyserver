@@ -32,7 +32,7 @@
   </aside>
   <main class="main">
     <p class="crumb"><a href="/py-admin/index.py">Dashboard</a> › <a href="/py-admin/users.py">Users</a></p>
-    <div class="heading"><h1>Edit User <?= edit_user.display_name or edit_user.name ?></h1><a class="button" href="/py-admin/user-new.py">Add New</a></div>
+    <div class="heading"><?py if locals().get("avatar_url"): ?><img src="<?= avatar_url ?>" alt="Avatar" width="44" height="44" style="border-radius:50%"><?py end ?><h1>Edit User <?= edit_user.display_name or edit_user.name ?></h1><a class="button" href="/py-admin/user-new.py">Add New</a></div>
     <?py if profile_saved: ?><div class="notice"><p><strong>User updated.</strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
     <?py if profile_error: ?><div class="notice error"><p><strong><?= profile_error ?></strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
     <form method="POST" action="/py-admin/users/<?= edit_user.id ?>/edit">
@@ -68,6 +68,24 @@
       </section>
       <div class="actions"><button class="primary" type="submit">Update User</button></div>
     </form>
+    <section class="panel">
+      <h2>Custom User Meta</h2>
+      <?py if locals().get("user_meta"): ?>
+      <table style="width:100%;border-collapse:collapse;margin-bottom:12px"><thead><tr><th style="text-align:left;padding:6px 0;border-bottom:1px solid #d9dddf">Key</th><th style="text-align:left;padding:6px 0;border-bottom:1px solid #d9dddf">Value</th><th style="border-bottom:1px solid #d9dddf"></th></tr></thead><tbody>
+        <?py for k, vals in user_meta.items(): ?>
+        <tr><td style="padding:6px 0"><code><?= k ?></code></td><td><?= ", ".join(str(v) for v in vals) ?></td><td style="text-align:right">
+          <form method="POST" action="/py-admin/users/<?= edit_user.id ?>/edit" style="display:inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete_meta"><input type="hidden" name="meta_key" value="<?= k ?>"><button class="button" type="submit">Delete</button></form>
+        </td></tr>
+        <?py end ?>
+      </tbody></table>
+      <?py else: ?><p class="hint">No custom user meta fields yet.</p><?py end ?>
+      <form method="POST" action="/py-admin/users/<?= edit_user.id ?>/edit" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="add_meta">
+        <input type="text" name="meta_key" placeholder="key" required style="padding:6px 8px;border:1px solid #9ea9ae;border-radius:3px">
+        <input type="text" name="meta_value" placeholder="value" style="padding:6px 8px;border:1px solid #9ea9ae;border-radius:3px">
+        <button class="button" type="submit">Add / Update Field</button>
+      </form>
+    </section>
   </main>
 </div>
 </body>
