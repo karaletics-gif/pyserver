@@ -22,6 +22,12 @@ except ImportError:  # pragma: no cover
 
 _RTL_PREFIXES = ("ar", "he", "fa", "ur", "ps", "yi", "dv", "ku", "ug", "sd")
 
+AVAILABLE_LOCALES: list[tuple[str, str]] = [
+    ("en_US", "English (United States)"),
+    ("es_ES", "Español (España)"),
+    ("ar", "العربية (Arabic)"),
+]
+
 _catalogs: dict[str, dict[str, dict[str, Any]]] = {
     "es_ES": {
         "default": {
@@ -30,9 +36,48 @@ _catalogs: dict[str, dict[str, dict[str, Any]]] = {
             "Pages": "Páginas",
             "Media": "Medios",
             "Comments": "Comentarios",
+            "Appearance": "Apariencia",
+            "Plugins": "Complementos",
+            "Users": "Usuarios",
+            "Profile": "Perfil",
+            "Tools": "Herramientas",
             "Settings": "Ajustes",
+            "General": "General",
+            "Writing": "Escritura",
+            "Reading": "Lectura",
+            "Discussion": "Comentarios",
+            "Permalinks": "Enlaces permanentes",
+            "Privacy": "Privacidad",
+            "Connectors": "Conectores",
+            "Library": "Biblioteca",
+            "Add Media File": "Añadir archivo multimedia",
+            "Installed Plugins": "Complementos instalados",
+            "Add New Plugin": "Añadir complemento",
+            "Plugin File Editor": "Editor de complementos",
+            "All Users": "Todos los usuarios",
+            "Add New User": "Añadir usuario",
+            "Available Tools": "Herramientas disponibles",
+            "Import": "Importar",
+            "Export": "Exportar",
+            "Site Health": "Salud del sitio",
+            "Audit Log": "Registro de auditoría",
+            "Link Manager": "Gestor de enlaces",
+            "Network Sites": "Sitios de la red",
             "Search": "Buscar",
             "Log Out": "Cerrar sesión",
+            "Collapse Menu": "Contraer menú",
+            "Skip to main content": "Saltar al contenido principal",
+            "General Settings": "Ajustes generales",
+            "Save Changes": "Guardar cambios",
+            "Site Language": "Idioma del sitio",
+            "Language": "Idioma",
+            "Site Default": "Predeterminado del sitio",
+            "Screen Options": "Opciones de pantalla",
+            "Help": "Ayuda",
+            "At a Glance": "De un vistazo",
+            "Quick Draft": "Borrador rápido",
+            "Activity": "Actividad",
+            "Recent Comments": "Comentarios recientes",
             "%d comment": ["%d comentario", "%d comentarios"],
         }
     },
@@ -43,9 +88,48 @@ _catalogs: dict[str, dict[str, dict[str, Any]]] = {
             "Pages": "الصفحات",
             "Media": "الوسائط",
             "Comments": "التعليقات",
+            "Appearance": "المظهر",
+            "Plugins": "الإضافات",
+            "Users": "المستخدمون",
+            "Profile": "الملف الشخصي",
+            "Tools": "الأدوات",
             "Settings": "الإعدادات",
+            "General": "عام",
+            "Writing": "الكتابة",
+            "Reading": "القراءة",
+            "Discussion": "المناقشة",
+            "Permalinks": "الروابط الدائمة",
+            "Privacy": "الخصوصية",
+            "Connectors": "الموصلات",
+            "Library": "المكتبة",
+            "Add Media File": "إضافة ملف وسائط",
+            "Installed Plugins": "الإضافات المثبتة",
+            "Add New Plugin": "إضافة إضافة جديدة",
+            "Plugin File Editor": "محرر ملفات الإضافات",
+            "All Users": "كل المستخدمين",
+            "Add New User": "إضافة مستخدم جديد",
+            "Available Tools": "الأدوات المتاحة",
+            "Import": "استيراد",
+            "Export": "تصدير",
+            "Site Health": "صحة الموقع",
+            "Audit Log": "سجل التدقيق",
+            "Link Manager": "مدير الروابط",
+            "Network Sites": "مواقع الشبكة",
             "Search": "بحث",
             "Log Out": "تسجيل الخروج",
+            "Collapse Menu": "طي القائمة",
+            "Skip to main content": "تخطي إلى المحتوى الرئيسي",
+            "General Settings": "الإعدادات العامة",
+            "Save Changes": "حفظ التغييرات",
+            "Site Language": "لغة الموقع",
+            "Language": "اللغة",
+            "Site Default": "الافتراضي للموقع",
+            "Screen Options": "خيارات الشاشة",
+            "Help": "مساعدة",
+            "At a Glance": "نظرة عامة",
+            "Quick Draft": "مسودة سريعة",
+            "Activity": "النشاط",
+            "Recent Comments": "أحدث التعليقات",
             "%d comment": ["تعليق واحد (%d)", "%d تعليقات"],
         }
     },
@@ -71,6 +155,26 @@ def get_locale(default: str = "en_US") -> str:
     except Exception:
         pass
     return default
+
+
+def get_available_locales() -> list[tuple[str, str]]:
+    known = {code: label for code, label in AVAILABLE_LOCALES}
+    for code in _catalogs.keys():
+        known.setdefault(code, code)
+    return list(known.items())
+
+
+def get_user_locale(user) -> str:
+    """Return per-user locale meta if set and non-empty, otherwise site locale."""
+    if user is not None and getattr(user, "id", None):
+        try:
+            from database.meta import get_meta
+            pref = (get_meta("user", user.id, "locale") or "").strip()
+            if pref:
+                return pref
+        except Exception:
+            pass
+    return get_locale()
 
 
 def html_lang(locale: str | None = None) -> str:

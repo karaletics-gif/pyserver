@@ -72,17 +72,20 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
     def page(request: Request, template: str, section: str, sub: str = "all", **extra) -> Response:
         from blocks.flash import clear_flash
 
-        from blocks.i18n import html_lang, text_direction
+        from blocks.i18n import __, get_user_locale, html_lang, text_direction
+        active_locale = get_user_locale(request.user)
         comment_count = QuerySet(Comment).filter(comment_approved="0").count()
         user_scheme = getattr(request.user, "admin_color_scheme", "fresh") or "fresh"
         ctx = {
-            "menu": build_menu(request, section, sub),
+            "menu": build_menu(request, section, sub, locale=active_locale),
             "section": section,
             "comment_count": comment_count,
             "admin_url": ADMIN,
             "admin_color_scheme": user_scheme,
-            "html_lang": html_lang(),
-            "html_dir": text_direction(),
+            "active_locale": active_locale,
+            "html_lang": html_lang(active_locale),
+            "html_dir": text_direction(active_locale),
+            "tr": (lambda text, domain="default", _loc=active_locale: __(text, domain, locale=_loc)),
         }
         ctx["bar_left"], ctx["bar_right"] = build_bar(
             request, Setting.get_value("site_name", "PyServer"), comment_count)
@@ -1147,6 +1150,14 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
                         user.rich_editing = int(request.form.get("disable_visual_editor") != "1")
                     user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
                     user.save()
+                    if "user_locale" in request.form:
+                        from blocks.i18n import get_available_locales
+                        chosen_loc = request.form.get("user_locale", "").strip()
+                        valid_locs = {code for code, _lbl in get_available_locales()}
+                        if not chosen_loc:
+                            delete_meta("user", user.id, "locale")
+                        elif chosen_loc in valid_locs:
+                            update_meta("user", user.id, "locale", chosen_loc)
                     if email != user.email:
                         host = request.header("Host", f"{config.HOST}:{config.PORT}")
                         proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
@@ -1181,6 +1192,8 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             twofa_pending=(None if is_2fa_enabled(user.id) else get_pending_2fa_setup(user.id, user.email, issuer=issuer)),
             twofa_backup_count=(count_backup_codes(user.id) if is_2fa_enabled(user.id) else 0),
             new_2fa_backup_codes=new_2fa_backup_codes,
+            user_locale=(get_meta("user", user.id, "locale") or ""),
+            available_locales=__import__("blocks.i18n", fromlist=["get_available_locales"]).get_available_locales(),
         )
 
     # ── Tools and settings ───────────────────────────────────────────────────
@@ -1230,7 +1243,14 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             dr = request.form.get("default_role", "").strip().lower()
             if dr in SELF_REGISTER_ROLES:
                 Setting.set_value("default_role", dr, group="general")
+            raw_loc = request.form.get("locale")
+            if raw_loc is not None:
+                from blocks.i18n import get_available_locales
+                loc_val = raw_loc.strip()
+                if loc_val in {code for code, _lbl in get_available_locales()}:
+                    Setting.set_value("locale", loc_val, group="general")
             return flash_redirect(url("options-general"), "Settings saved.", "ok")
+        from blocks.i18n import get_available_locales, get_locale
         fields = [
             ("site_name", "Site Title", Setting.get_value("site_name", "")),
             ("site_tagline", "Tagline", Setting.get_value("site_tagline", "")),
@@ -1248,4 +1268,6 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             default_role=Setting.get_value("default_role", "member"),
             register_role_options=sorted(SELF_REGISTER_ROLES),
             start_of_week=Setting.get_value("start_of_week", "1"),
+            site_locale=get_locale(),
+            available_locales=get_available_locales(),
         )

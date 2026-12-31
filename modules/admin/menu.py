@@ -140,7 +140,8 @@ def _path(url: str) -> str:
     return url.split("?")[0]
 
 
-def build_menu(request, section: str, sub: str) -> list[dict]:
+def build_menu(request, section: str, sub: str, *, locale: str | None = None) -> list[dict]:
+    from blocks.i18n import __
     items = hooks.apply_filters("admin.menu", _builtin_items(), request)
     visible = []
     has_users = can(request.user, "list_users")
@@ -149,11 +150,13 @@ def build_menu(request, section: str, sub: str) -> list[dict]:
             continue  # Already shown under Users submenu for admins
         if item.get("capability") and not can(request.user, item["capability"]):
             continue
+        item["label"] = __(item["label"], locale=locale)
         item["children"] = hooks.apply_filters("admin.submenu", item.get("children", []), item["key"], request)
         item["active"] = item["key"] == section or (_path(item["url"]) == request.path and "?" not in item["url"])
         if not item.get("icon_svg"):
             item["icon_svg"] = get_icon_svg(item["key"], size=16) or get_icon_svg(item.get("icon", ""), size=16)
         for child in item["children"]:
+            child["label"] = __(child["label"], locale=locale)
             child["active"] = item["active"] and (child.get("key") == sub)
         visible.append(item)
     return visible

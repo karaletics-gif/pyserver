@@ -11,9 +11,9 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 7.2** (Frontend Admin Bar, `admin-ajax` / `admin-post` & Dashboard Widgets / Screen Options).
+- **Latest Completed Phase:** **Phase 7.3** (i18n Locale Selector & Core Admin UI Wrapping).
 - **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **177 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems remain partial or future scope.
-- **Current Test Status:** **41/41 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Current Test Status:** **42/42 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
 - **Known Environment / Verification Limitations:**
   - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
   - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
@@ -28,7 +28,8 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 7.2** | Frontend Admin Bar, `admin-ajax` / `admin-post` & Dashboard Widgets | *(this commit)* | `app.py` (sticky `#py-front-adminbar` honoring `show_admin_bar_front`), `modules/admin/dashboard.py` (`register_dashboard_widget()`, Screen Options in `py_usermeta`, `register_ajax_action()`, `register_admin_post_action()`, optional `_wpnonce` check), `/py-admin/{admin-ajax,admin-post,screen-options}.py`, `templates/admin/index.html` + `static/admin/admin.css` (collapsible `<details>` cards, Screen Options & Help tabs), `edit_list` per-user `per_page` | `tests/smoke_phase7_admin_dx.py` & `scripts/run_all_tests.py` PASS (41/41) | Widget collapse state toggle currently uses native HTML `<details>` (persisting collapsed state via POST works via API, without JS auto-save on click). |
+| **Phase 7.3** | i18n Locale Selector & Core Admin UI Wrapping | *(this commit)* | `blocks/i18n.py` (`AVAILABLE_LOCALES`, `get_available_locales()`, `get_user_locale()`, expanded `es_ES`/`ar` catalogs), `modules/admin/menu.py` (`__(..., locale=...)` menu & submenu labels), `modules/admin/routes.py` + `app.py` (thread-safe per-user `tr`/`html_lang`/`html_dir`, validated `locale` save on `/admin/settings` & `options-general.py`, `user_locale` meta on Profile), `templates/admin/{layout,index,settings,profile}.html` | `tests/smoke_phase7_i18n.py` & `scripts/run_all_tests.py` PASS (42/42) | Full downloadable language packs / `.po`/`.mo` importer remain Future Scope (§4 item #13); theme string wrapping & remaining sub-page labels can expand incrementally. |
+| **Phase 7.2** | Frontend Admin Bar, `admin-ajax` / `admin-post` & Dashboard Widgets | `eae7cd2` | `app.py` (sticky `#py-front-adminbar` honoring `show_admin_bar_front`), `modules/admin/dashboard.py` (`register_dashboard_widget()`, Screen Options in `py_usermeta`, `register_ajax_action()`, `register_admin_post_action()`, optional `_wpnonce` check), `/py-admin/{admin-ajax,admin-post,screen-options}.py`, `templates/admin/index.html` + `static/admin/admin.css` (collapsible `<details>` cards, Screen Options & Help tabs), `edit_list` per-user `per_page` | `tests/smoke_phase7_admin_dx.py` & `scripts/run_all_tests.py` PASS (41/41) | Widget collapse state toggle currently uses native HTML `<details>` (persisting collapsed state via POST works via API, without JS auto-save on click). |
 | **Phase 7.1** | SQL `QuerySet` Composition, Scalable `edit_list` & Revision Cap | `0b7c897` | `database/orm.py` (`Q` AND/OR/NOT, `join()`, `distinct()`, `meta_query()`, `tax_query()`), `modules/admin/routes.py` + `templates/admin/posts.html` (SQL `GROUP BY` status counts, `SUBSTR` Month/Year `m=YYYYMM` filter, `tax_query` category, `Q` OR search, SQL `LIMIT`/`OFFSET`), `app.py` + `templates/admin/post_edit.html` + `themes/{default,minimal}/editor.html` (author dropdown & reassignment guard), `core/config.py` + `cms/content/{models,service}.py` (`MAX_POST_REVISIONS` + `prune_revisions()`) | `tests/smoke_phase7_queries.py` & `scripts/run_all_tests.py` PASS (40/40) | Unfiltered `page` tree view slices hierarchy in Python; `MAX_POST_REVISIONS` defaults to `0` (unlimited) until configured; live MySQL 8 CI execution still pending remote verification. |
 | **Phase 6.4** | TOTP 2FA Browser UX | `69c218d` | `modules/auth/two_factor.py` (`start_2fa_setup`, `get_pending_2fa_setup`, `confirm_2fa_setup`, `cancel_2fa_setup`, `count_backup_codes`, `reset_backup_codes`), `modules/admin/routes.py` + `templates/admin/profile.html` (pending-then-confirm enrollment, one-time backup codes, password/TOTP-guarded regenerate & disable), `templates/login.html` + `modules/auth/login_page.py` (optional `totp_code` input) | `tests/smoke_phase6_2fa_ui.py` & `scripts/run_all_tests.py` PASS (39/39) | Renders manual Base32 secret & `otpauth://` URI offline (no QR SVG/image generator bundled); live MySQL 8 CI job still awaits remote GitHub Actions execution. |
 | **Phase 6.3** | Integration Wiring & REST Discovery Completion | `3be840f` | `blocks/cron.py` (`cron.publish_changesets`), `blocks/theme_loader.py` (auto `load_theme_patterns()` on activate), `blocks/html_processor.py` (`find_tag_close()`), `modules/admin/appearance.py` (comment/script/style-safe `_html_filter`), `modules/admin/menu.py` + `templates/admin/layout.html` + `static/admin/admin.css` (inline SVG sidebar icons), `app.py` (`interactivity.py` core filters surviving theme switches), `core/router.py` (`_route_specs`), `modules/api/wp_v2.py` (dynamic `/wp-json/` discovery index) | `tests/smoke_phase6_wiring.py` & `scripts/run_all_tests.py` PASS (38/38) | Full FSE `wp_template` frontend rendering remains Phase 8; live MySQL 8 CI job still awaits remote GitHub Actions execution. |
@@ -65,7 +66,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Test Suite Results (Re-Verified 2027-01-01)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **41/41 suites passed** (`exit 0`, ~82s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **42/42 suites passed** (`exit 0`, ~84s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
@@ -104,7 +105,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## D. Completed Feature Inventory (Summary by Domain)
 
-See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 61-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
+See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 62-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
 
 - **Core HTTP, Server & Infrastructure:** Threaded server, `PATCH`/`HEAD`/`OPTIONS`, `413` body cap, WSGI adapter, native binary responses, router regex/path wildcards, Mail API, SSRF-guarded HTTP client, DB-backed Cron scheduler.
 - **Auth, Roles & Security:** 6 roles + 40+ caps + `meta_cap`, User CRUD/bulk/reassign, self-service profile, password reset, email verification, Gravatar, User Meta UI, Application Passwords, DB-backed hashed sessions, HMAC nonces, auto-persisted `SECRET_KEY`, rate limiting, Audit Log, hardening headers + optional `CSP_POLICY`.
@@ -118,16 +119,16 @@ See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-function
 
 All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.md):
 - **Completed with Limitations (26 items):** [NeededToImplement.md §2](NeededToImplement.md#section-2-completed-with-limitations)
-- **Partially Implemented / Needs Verification (6 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
+- **Partially Implemented / Needs Verification (5 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
 - **Future Scope (18 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
 
 ---
 
 ## F. Next Recommended Phase
 
-**Phase 7.3 — i18n Locale Selector & Core Admin UI Wrapping:**
-1. Add `locale` dropdown to General Settings & Profile (honoring per-user locale override in `blocks/i18n.py`).
-2. Wrap core admin navigation labels (`modules/admin/menu.py`) and common Dashboard/Settings headings in `__(...)`, expanding starter `es_ES`/`ar` catalogs.
-3. Add `tests/smoke_phase7_i18n.py` verifying `locale=es_ES` visibly translates admin sidebar/headings and `locale=ar` switches `dir="rtl"`.
+**Phase 8.1 — Editorial Notes Sidebar UI & Client-Side Autosave Timer:**
+1. Add collaborative Editorial Notes sidebar panel (list/add/react/resolve/delete via `/api/posts/<id>/notes`) to `templates/admin/post_edit.html` and both theme post editors.
+2. Add periodic client-side autosave timer + "Restore autosave" banner wired to existing `/posts/<slug>/autosave` endpoints.
+3. Add `tests/smoke_phase8_editor_ux.py` verifying Notes UI markup + API round-trip and autosave restore.
 
-*(Followed by **Phase 8** — Visual JS Block Editor, Editorial Notes Sidebar UI & FSE `wp_template` frontend rendering.)*
+*(Followed by **Phase 8.2** — Frontend `wp_template`/`wp_template_part` FSE renderer + Site Editor "Apply Style Variation" UI, and **Phase 8.3** — Lightweight JS visual block editor canvas.)*

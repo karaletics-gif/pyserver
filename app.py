@@ -1488,6 +1488,12 @@ def admin_save_settings(request: Request) -> Response:
     dr = request.form.get("default_role")
     if dr and dr.strip().lower() in SELF_REGISTER_ROLES:
         Setting.set_value("default_role", dr.strip().lower())
+    raw_loc = request.form.get("locale")
+    if raw_loc is not None:
+        from blocks.i18n import get_available_locales
+        loc_val = raw_loc.strip()
+        if loc_val in {code for code, _lbl in get_available_locales()}:
+            Setting.set_value("locale", loc_val, group="general")
     return _redirect_with_flash("/py-admin/options-general.py", "Settings saved.")
 
 @router.post("/admin/theme")

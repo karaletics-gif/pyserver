@@ -1,11 +1,12 @@
 <?py extend("layout.html") ?>
 <?py block "title": ?>Dashboard<?py endblock ?>
 <?py block "content": ?>
+<?py _t = locals().get('tr', lambda s: s) ?>
 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-  <h1 class="heading">Dashboard</h1>
+  <h1 class="heading"><?= _t('Dashboard') ?></h1>
   <div style="display:flex;gap:8px">
     <details id="screen-options-wrap">
-      <summary class="button">Screen Options</summary>
+      <summary class="button"><?= _t('Screen Options') ?></summary>
       <form method="POST" action="/py-admin/screen-options.py" class="card" style="padding:12px;margin-top:6px">
         <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
         <input type="hidden" name="screen" value="dashboard">
@@ -20,7 +21,7 @@
       </form>
     </details>
     <details id="help-tab-wrap">
-      <summary class="button">Help</summary>
+      <summary class="button"><?= _t('Help') ?></summary>
       <div class="card" style="padding:12px;margin-top:6px;max-width:360px">
         <p class="muted" style="margin:0">Use <strong>Screen Options</strong> to show or hide Dashboard widgets, and click any widget header to collapse or expand it. Press <code>Ctrl+K</code> to open the Command Palette.</p>
       </div>
@@ -32,7 +33,7 @@
 <div class="dash-grid">
   <?py if "at_a_glance" not in _hidden: ?>
   <details class="card dash-widget" data-widget-id="at_a_glance"<?py if "at_a_glance" not in _collapsed: ?> open<?py end ?>>
-    <summary><h2>At a Glance</h2></summary>
+    <summary><h2><?= _t('At a Glance') ?></h2></summary>
     <div class="inside">
       <ul class="glance">
         <li><a href="/py-admin/edit.py"><?= stats["posts"] ?> Posts</a></li>
@@ -51,7 +52,7 @@
 
   <?py if "quick_draft" not in _hidden: ?>
   <details class="card dash-widget" data-widget-id="quick_draft"<?py if "quick_draft" not in _collapsed: ?> open<?py end ?>>
-    <summary><h2>Quick Draft</h2></summary>
+    <summary><h2><?= _t('Quick Draft') ?></h2></summary>
     <div class="inside">
       <form method="POST" action="/posts/new">
         <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
@@ -65,7 +66,7 @@
 
   <?py if "activity" not in _hidden: ?>
   <details class="card dash-widget" data-widget-id="activity"<?py if "activity" not in _collapsed: ?> open<?py end ?>>
-    <summary><h2>Activity</h2></summary>
+    <summary><h2><?= _t('Activity') ?></h2></summary>
     <div class="inside">
       <?py if recent_posts: ?>
         <?py for p in recent_posts: ?>
@@ -78,7 +79,7 @@
 
   <?py if "recent_comments" not in _hidden: ?>
   <details class="card dash-widget" data-widget-id="recent_comments"<?py if "recent_comments" not in _collapsed: ?> open<?py end ?>>
-    <summary><h2>Recent Comments</h2></summary>
+    <summary><h2><?= _t('Recent Comments') ?></h2></summary>
     <div class="inside">
       <?py if recent_comments: ?>
         <?py for c in recent_comments: ?>

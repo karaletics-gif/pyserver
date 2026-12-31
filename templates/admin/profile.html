@@ -26,6 +26,15 @@
         <?py for val, lbl in locals().get("admin_color_options", []): ?><option value="<?= val ?>"<?py if (profile_user.admin_color_scheme or 'fresh') == val: ?> selected<?py end ?>><?= lbl ?></option><?py end ?>
       </select>
     </div>
+    <div class="form-field"><label for="user_locale"><?= locals().get('tr', lambda s: s)('Language') ?></label>
+      <?py _uloc = locals().get("user_locale", "") ?>
+      <select id="user_locale" name="user_locale">
+        <option value=""<?py if not _uloc: ?> selected<?py end ?>><?= locals().get('tr', lambda s: s)('Site Default') ?></option>
+        <?py for code, lbl in locals().get("available_locales", []): ?>
+        <option value="<?= code ?>"<?py if _uloc == code: ?> selected<?py end ?>><?= lbl ?></option>
+        <?py end ?>
+      </select>
+    </div>
     <div class="form-field"><label><input type="checkbox" name="disable_visual_editor" value="1"<?py if not getattr(profile_user, "rich_editing", 1): ?> checked<?py end ?>> Disable the formatting toolbar when writing</label></div>
     <div class="form-field"><label><input type="checkbox" name="show_admin_bar_front" value="1"<?py if profile_user.show_admin_bar_front: ?> checked<?py end ?>> Show Toolbar when viewing site</label></div>
     <button class="button button-primary">Update Profile</button>

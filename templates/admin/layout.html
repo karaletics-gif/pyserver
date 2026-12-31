@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/py-admin/assets/admin.css">
 </head>
 <body class="py-admin color-scheme-<?= locals().get('admin_color_scheme', 'fresh') ?>">
-<a class="skip-link" href="#content">Skip to main content</a>
+<a class="skip-link" href="#content"><?= locals().get('tr', lambda s: s)('Skip to main content') ?></a>
 <div id="adminbar" role="banner">
   <a class="logo" href="/py-admin/index.py" title="PyServer">Py</a>
   <?py for b in bar_left: ?>
@@ -23,7 +23,7 @@
     <?py if b['children']: ?><span class="bar-sub right"><?py for c in b['children']: ?><a href="<?= c['url'] ?>"><?= c['label'] ?></a><?py end ?></span><?py end ?>
   </span>
   <?py end ?>
-  <form method="POST" action="/logout"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button type="submit">Log Out</button></form>
+  <form method="POST" action="/logout"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button type="submit"><?= locals().get('tr', lambda s: s)('Log Out') ?></button></form>
 </div>
 
 <nav id="sidebar" aria-label="Administration navigation">
@@ -39,7 +39,7 @@
     </li>
     <?py end ?>
   </ul>
-  <button type="button" class="collapse" id="collapse-menu"><span class="ico">&#9664;</span><span class="label">Collapse Menu</span></button>
+  <button type="button" class="collapse" id="collapse-menu"><span class="ico">&#9664;</span><span class="label"><?= locals().get('tr', lambda s: s)('Collapse Menu') ?></span></button>
 </nav>
 
 <div id="content-wrap">

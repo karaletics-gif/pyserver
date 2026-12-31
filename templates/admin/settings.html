@@ -1,13 +1,22 @@
 <?py extend("layout.html") ?>
 <?py block "title": ?>General Settings<?py endblock ?>
 <?py block "content": ?>
-<h1 class="heading">General Settings</h1>
+<?py _t = locals().get('tr', lambda s: s) ?>
+<h1 class="heading"><?= _t('General Settings') ?></h1>
 <section class="card"><div class="inside">
   <form method="POST" action="/admin/settings">
     <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
     <?py for key, label, value in settings_fields: ?>
     <div class="form-field"><label for="<?= key ?>"><?= label ?></label><input type="text" id="<?= key ?>" name="<?= key ?>" class="regular-text" value="<?= value ?>"></div>
     <?py end ?>
+    <div class="form-field"><label for="locale"><?= _t('Site Language') ?></label>
+      <?py _loc = locals().get("site_locale", "en_US") ?>
+      <select id="locale" name="locale">
+        <?py for code, lbl in locals().get("available_locales", [("en_US", "English (United States)")]): ?>
+        <option value="<?= code ?>"<?py if _loc == code: ?> selected<?py end ?>><?= lbl ?></option>
+        <?py end ?>
+      </select>
+    </div>
     <input type="hidden" name="users_can_register_present" value="1">
     <div class="form-field"><label><input type="checkbox" name="users_can_register" value="1"<?py if locals().get("users_can_register", True): ?> checked<?py end ?>> Anyone can register (Membership)</label></div>
     <div class="form-field"><label for="default_role">New User Default Role</label>
@@ -21,7 +30,7 @@
         <?py end ?>
       </select>
     </div>
-    <button class="button button-primary">Save Changes</button>
+    <button class="button button-primary"><?= _t('Save Changes') ?></button>
   </form>
 </div></section>
 <?py endblock ?>

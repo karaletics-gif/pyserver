@@ -23,21 +23,21 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **61** |
+| **Completed** (§1) | **62** |
 | **Completed with Limitations** (§2) | **26** |
-| **Partially Implemented** (§3) | **3** |
+| **Partially Implemented** (§3) | **2** |
 | **Pending** (§3) | **0** |
 | **Needs Verification** (§3) | **3** |
 | **Future Scope** (§4) | **18** |
 | **Total Audited** | **111** |
 
-*(Section 3 holds **6** active non-future items: 3 Partially Implemented + 0 Pending + 3 Needs Verification.)*
+*(Section 3 holds **5** active non-future items: 2 Partially Implemented + 0 Pending + 3 Needs Verification.)*
 
 ---
 
 ## Section 1: Completed Functionality
 
-*(61 features — implemented, integrated, and verified via the 41-suite test runner.)*
+*(62 features — implemented, integrated, and verified via the 42-suite test runner.)*
 
 ### Core CMS, HTTP & Infrastructure (12)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
@@ -92,7 +92,7 @@
 42. **Block Bindings API** — `core/post-meta` (non-`_`) and `core/site-option` allowlist wired into `blocks/registry.py::render_block()` ([blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase4_modern_apis.py`).
 43. **CORS Middleware & `/api/batch/v1`** — `APICORSMiddleware` (`CORS_ORIGINS`, `OPTIONS` `204`), 25 sub-request cap, path/recursion guards ([modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase3_rest_v2.py`).
 44. **Link Manager (`py_links`) & Disabled-by-Default XML-RPC** — `/py-admin/link-manager.py`, `/api/links`, `/xmlrpc.php` (`ENABLE_XMLRPC=false` → `403`, XXE-guarded when enabled) ([modules/admin/network_links.py](modules/admin/network_links.py), [modules/api/xmlrpc.py](modules/api/xmlrpc.py)).
-45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (41 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (42 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
 46. **Per-Request `autoload` Options Preload** — `AuthMiddleware.dispatch()` warms `Setting.preload_autoload()` once per request to avoid N+1 `py_options` reads and clears cache on DB switch ([cms/middleware.py](cms/middleware.py), [database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 47. **Versioned DB Migrations (`db_version`)** — `CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, idempotent skip on reboot, and core lookup indexes (`idx_py_posts_status_type`, `idx_py_comments_post_app`, `idx_py_options_autoload`) ([database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 48. **Rotating JSON-Lines Logger & Optional JSON Stdout** — Thread-safe `RotatingFileHandler` (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) + `LOG_FORMAT=json` stdout mode ([blocks/logger.py](blocks/logger.py), `tests/smoke_phase6_runtime.py`).
@@ -109,6 +109,7 @@
 59. **Sticky Frontend Admin Bar (`show_admin_bar_front`)** — Compact accessible `#py-front-adminbar` injected on public pages for logged-in users (`Dashboard`, `Customize`, `+ New Post`, contextual `Edit Post`/`Edit Page`) and hidden for anonymous visitors or opted-out profiles ([app.py](app.py), `tests/smoke_phase7_admin_dx.py`).
 60. **Dashboard Widgets API, Collapsible Cards & Screen Options / Help Tabs** — `register_dashboard_widget()`, capability gating, native `<details>` collapsible cards, Help drawer, and per-user Screen Options (`hidden_widgets`, `edit_<type>` `per_page`) persisted in `py_usermeta` ([modules/admin/dashboard.py](modules/admin/dashboard.py), [templates/admin/index.html](templates/admin/index.html), [modules/admin/routes.py](modules/admin/routes.py), `tests/smoke_phase7_admin_dx.py`).
 61. **Standard `admin-ajax` & `admin-post` Hook Endpoints** — `/py-admin/admin-ajax.py` (`wp_ajax.*` / `wp_ajax_nopriv.*`) and `/py-admin/admin-post.py` (`admin_post.*` / `admin_post_nopriv.*`) with action validation and optional `_wpnonce` verification ([modules/admin/dashboard.py](modules/admin/dashboard.py), [modules/admin/routes.py](modules/admin/routes.py), `tests/smoke_phase7_admin_dx.py`).
+62. **i18n Locale Selectors, Per-User Override & Core Admin UI Wrapping** — `AVAILABLE_LOCALES` + expanded `es_ES`/`ar` catalogs, thread-safe per-user `get_user_locale()`, General Settings `locale` & Profile `user_locale` selectors, and translated sidebar/chrome/Dashboard/Settings UI with RTL switching ([blocks/i18n.py](blocks/i18n.py), [modules/admin/menu.py](modules/admin/menu.py), [modules/admin/routes.py](modules/admin/routes.py), [app.py](app.py), [templates/admin/settings.html](templates/admin/settings.html), [templates/admin/profile.html](templates/admin/profile.html), `tests/smoke_phase7_i18n.py`).
 
 ---
 
@@ -149,14 +150,13 @@
 
 ## Section 3: Pending Implementation
 
-*(6 genuinely incomplete items: 3 Partially Implemented + 0 Pending + 3 Needs Verification.)*
+*(5 genuinely incomplete items: 2 Partially Implemented + 0 Pending + 3 Needs Verification.)*
 
 | Feature | Current Status | Priority | Dependencies | Current Implementation | Missing Work | Acceptance Criteria | Testing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **MySQL Connection Locking, Buffering & Reconnect** | Needs Verification | P1 | `database/orm.py` | `_MySQLConnection` uses `RLock`, eager buffered cursor closing, and single reconnect retry on `errno 2006/2013/2055` outside tx (Phase 6.1 mock-verified) | Confirm against live MySQL 8 server via CI job | Concurrent threaded requests & idle-drop recovery succeed on real MySQL/MariaDB | `tests/smoke_phase6_db_reliability.py` (mock) + `scripts/verify_mysql.py` (CI) |
 | **Live MySQL/MariaDB CI Matrix** | Needs Verification | P1 | `.github/workflows/ci.yml` | `mysql:8.0` service job + `scripts/verify_mysql.py` added in Phase 6.1 | Inspect first live GitHub Actions `mysql` job execution | CI `mysql` job passes green on GitHub Actions | GitHub Actions workflow run |
 | **WP 6.8+ `bcrypt` (`$wp$2y$`) Verification** | Needs Verification | P2 | `modules/auth/passwords.py` | `_verify_wp_bcrypt()` written; skips gracefully when `bcrypt` missing | Install `bcrypt` in an optional extra (`requirements-bcrypt.txt`) and run vector tests against real `$wp$2y$` hashes | Real WP 6.8+ `$wp$2y$` hash verifies and upgrades to PBKDF2 | Unit test with real `bcrypt` installed |
-| **i18n UI Wrapping & Locale Selector** | Partially Implemented | P2 | `blocks/i18n.py`, `modules/admin/settings.py` | `html_lang()`/`text_direction()` wired; `es_ES`/`ar` starter catalogs exist | Add `locale` dropdown to General Settings & Profile; wrap core admin nav/headings in `__(...)` | Switching `locale=es_ES` visibly translates admin sidebar/headings | Admin HTTP smoke test |
 | **Editorial Notes Sidebar UI** | Partially Implemented | P2 | `blocks/notes.py`, `templates/admin/post_edit.html` | Full REST API at `/api/posts/<id>/notes` | Add collaborative Notes panel (list/add/resolve/react) to admin & theme editors | Editors create, react to, and resolve notes from the editor screen | Editor UI smoke test |
 | **Multisite Runtime Middleware & Per-Site Table Prefixing** | Partially Implemented | P2 (P4 if unused) | `cms/multisite.py`, `database/orm.py` | 5 global tables, `resolve_site()`, `switch_site()`, signups, `/py-admin/network/sites.py` | Wire `resolve_site()` middleware when `MULTISITE=true`, add dedicated `super_admin` cap, and isolate tables by `blog_id` prefix if full multi-tenancy is required | Two sites under one process read/write separate post/option sets | Multi-site isolation smoke test |
 
