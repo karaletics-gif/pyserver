@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 28/28 Suites Passing)
+## Test Suite Status (All Green — 29/29 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -35,6 +35,16 @@
 | **Phase 3.2 REST v2 & Discovery Smoke** | **`python tests/smoke_phase3_rest_v2.py`** | **PASS (`0`)** |
 | **Phase 3.3 Tools, Site Health, WXR & GDPR Smoke** | **`python tests/smoke_phase3_tools.py`** | **PASS (`0`)** |
 | **Phase 3.4 Cache, Transients, ETag/Gzip & Search Smoke** | **`python tests/smoke_phase3_cache_search.py`** | **PASS (`0`)** |
+| **Phase 3.5 Customizer, Menus, Widgets & Preview Smoke** | **`python tests/smoke_phase3_appearance.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.5 — Customizer Changesets, Nested Menus, Built-in Widget Catalog & Live Inactive-Theme Preview)
+
+- [x] Built-in Widget Catalog (`modules/admin/widgets_catalog.py`, `modules/admin/appearance.py`, `templates/admin/widgets.html`): 11 classic widgets (`text`, `html`, `search`, `recent_posts`, `recent_comments`, `archives`, `categories`, `tag_cloud`, `calendar`, `nav_menu`, `image` with `clean_url()` guard) replacing the previous raw text/HTML-only dropdown — smoke tested
+- [x] Nested Menus & Quick Add Picker (`modules/admin/widgets_catalog.py`, `modules/admin/appearance.py`, `templates/admin/menus.html`, `themes/{default,minimal}/index.html`): optional `id`/`parent`/`order` hierarchy with cycle-safe `build_menu_tree()`, accessible nested `render_menu_html()`, `menus_tree`/`menus_html` in `theme.context`, automatic `<ul class="sub-menu">` rendering on both themes when child items exist, and one-click Quick Add picker for published Pages, recent Posts, and Categories — smoke tested
+- [x] Customizer Changesets (`modules/admin/customizer.py`, `modules/admin/appearance.py`, `templates/admin/customize.html`): `draft`/`future`/`published` changesets stored in `py_options.customizer_changesets`, `publish_changeset()`, `publish_due_changesets()`, `delete_changeset()`, thread-local `preview_override_values()`, `Save Draft` button, `GET /py-admin/customize-changesets.json`, and `action=discard` — smoke tested
+- [x] Live Inactive-Theme Preview (`blocks/theme_loader.py`, `app.py`, `templates/admin/themes.html`): `ThemeLoader.render_theme()` renders inactive (or child) themes without switching `_active` or mutating global hooks; admin-only `?preview_theme=<slug>` and `?changeset_uuid=<uuid>` preview overlay in `app.py::theme_render()`, plus **Live Preview** button on inactive theme tiles — smoke tested
 
 ---
 
@@ -264,7 +274,7 @@
 12. [x] **Complete `/wp-json/wp/v2/*` REST API** — completed in Phase 3.2 (block/FSE/oEmbed/Site Health/Abilities endpoints follow in later phases)
 13. [x] **Tools, Site Health, WXR XML Import/Export & GDPR** — completed in Phase 3.3 (Site Health UI + `/wp-site-health/v1/tests`, WXR 1.2 export/import w/ XXE guard, GDPR export/erase w/ hooks, upgraded Tools hub; optional `user_request` email confirmation workflow, RSS/CSV importer, and attachment download during WXR import remain optional enhancements)
 14. [x] **Transients, Object Cache (Redis drop-in hook), ETag/304/Gzip, FTS5 Search** — completed in Phase 3.4 (optional `advanced-cache.py` full-page cache & MySQL `FULLTEXT` remain future enhancements)
-15. [ ] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview**
+15. [x] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview** — completed in Phase 3.5 (optional selective-refresh JS for all non-CSS controls & audio/video/gallery/RSS widgets remain future enhancements)
 16. [ ] **CLI (`pywp`), Updater/Rollback, i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, Accessibility Audit**
 
 ### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs

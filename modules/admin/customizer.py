@@ -22,10 +22,29 @@ Actions
 from __future__ import annotations
 
 import html as html_lib
+import json
 import re
+import threading
+import uuid as _uuid
+from datetime import datetime, timezone
 
 from cookie.hooks import hooks
 from cms.settings.model import Setting
+
+_preview_tls = threading.local()
+_CHANGESETS_KEY = "customizer_changesets"
+
+
+def preview_override_values(values: dict | None):
+    """Temporarily overlay Customizer values for the current thread (used by live preview)."""
+    class _Ctx:
+        def __enter__(self_inner):
+            self_inner._prev = getattr(_preview_tls, "values", None)
+            _preview_tls.values = dict(values) if values is not None else None
+            return self_inner
+        def __exit__(self_inner, exc_type, exc, tb):
+            _preview_tls.values = self_inner._prev
+    return _Ctx()
 
 FONTS = {
     "": ("Theme default", ""),
@@ -122,6 +141,9 @@ def all_controls(request=None) -> list[dict]:
 def saved_values(request=None) -> dict:
     values = {c["key"]: Setting.get_value(c["key"], c.get("default", "")) or c.get("default", "")
               for c in all_controls(request)}
+    overlay = getattr(_preview_tls, "values", None)
+    if overlay:
+        values.update(overlay)
     return hooks.apply_filters("customizer.values", values)
 
 
@@ -183,6 +205,120 @@ def preview_values(form: dict, request=None) -> dict:
             except ValueError:
                 pass
     return hooks.apply_filters("customizer.values", values)
+
+
+# ── Changesets (draft / scheduled / published) ───────────────────────────────
+
+def _load_changesets() -> dict[str, dict]:
+    try:
+        raw = json.loads(Setting.get_value(_CHANGESETS_KEY, "{}") or "{}")
+        return raw if isinstance(raw, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def _save_changesets(data: dict[str, dict]) -> None:
+    Setting.set_value(_CHANGESETS_KEY, json.dumps(data, sort_keys=True), group="customizer", autoload="no")
+
+
+def list_changesets(status: str | None = None) -> list[dict]:
+    items = list(_load_changesets().values())
+    if status:
+        items = [c for c in items if c.get("status") == status]
+    items.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
+    return items
+
+
+def get_changeset(changeset_uuid: str) -> dict | None:
+    if not changeset_uuid:
+        return None
+    return _load_changesets().get(changeset_uuid.strip())
+
+
+def delete_changeset(changeset_uuid: str) -> bool:
+    data = _load_changesets()
+    if changeset_uuid not in data:
+        return False
+    del data[changeset_uuid]
+    _save_changesets(data)
+    return True
+
+
+def save_changeset(
+    form: dict,
+    *,
+    status: str = "draft",
+    changeset_uuid: str = "",
+    theme: str = "",
+    author_id: int | None = None,
+    publish_at: str = "",
+    request=None,
+) -> tuple[dict | None, list[str]]:
+    if status not in ("draft", "future", "publish"):
+        status = "draft"
+    values, errors = {}, []
+    for ctrl in all_controls(request):
+        if ctrl["type"] == "html" or (ctrl["key"] not in form and ctrl["type"] != "checkbox"):
+            continue
+        try:
+            values[ctrl["key"]] = sanitize(ctrl, form.get(ctrl["key"], ""))
+        except ValueError as exc:
+            errors.append(str(exc))
+    if errors:
+        return None, errors
+
+    cid = (changeset_uuid or "").strip() or _uuid.uuid4().hex
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    data = _load_changesets()
+    existing = data.get(cid, {})
+    merged_values = dict(existing.get("values", {}))
+    merged_values.update(values)
+
+    record = {
+        "uuid": cid,
+        "status": "published" if status == "publish" else status,
+        "values": merged_values,
+        "theme": theme or existing.get("theme", ""),
+        "author_id": author_id if author_id is not None else existing.get("author_id"),
+        "publish_at": (publish_at or existing.get("publish_at", "")).strip(),
+        "updated_at": now_iso,
+    }
+    if status == "publish":
+        hooks.run_hook("customizer.before_save", merged_values, request)
+        for key, value in merged_values.items():
+            Setting.set_value(key, value)
+        hooks.run_hook("customizer.saved", merged_values, request)
+    data[cid] = record
+    _save_changesets(data)
+    return record, []
+
+
+def publish_changeset(changeset_uuid: str, request=None) -> dict | None:
+    record = get_changeset(changeset_uuid)
+    if not record:
+        return None
+    values = dict(record.get("values", {}))
+    hooks.run_hook("customizer.before_save", values, request)
+    for key, value in values.items():
+        Setting.set_value(key, value)
+    hooks.run_hook("customizer.saved", values, request)
+    data = _load_changesets()
+    record["status"] = "published"
+    record["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    data[changeset_uuid] = record
+    _save_changesets(data)
+    return record
+
+
+def publish_due_changesets() -> list[str]:
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    published = []
+    for cs in list_changesets(status="future"):
+        due = (cs.get("publish_at") or "").replace("T", " ")[:19]
+        if due and due <= now_iso:
+            publish_changeset(cs["uuid"])
+            published.append(cs["uuid"])
+    return published
 
 
 # ── Output ───────────────────────────────────────────────────────────────────

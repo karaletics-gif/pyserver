@@ -29,6 +29,7 @@
       <?py if c['is_active']: ?>
         <a class="button" href="/py-admin/customize.py">Customize</a>
       <?py else: ?>
+        <a class="button" href="/py-admin/customize.py?theme=<?= c['slug'] ?>">Live Preview</a>
         <form class="inline" method="POST" action="/admin/theme"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="theme" value="<?= c['slug'] ?>"><button class="button button-primary"<?py if c['missing_parent']: ?> disabled<?py end ?>>Activate</button></form>
         <?py if c['deletable']: ?>
         <form class="inline" method="POST" action="/py-admin/themes.py" onsubmit="return confirm('Delete this theme permanently?')"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="slug" value="<?= c['slug'] ?>"><button class="button-link-delete">Delete</button></form>

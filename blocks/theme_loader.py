@@ -488,6 +488,23 @@ class ThemeLoader:
         """Render *template_name* with the active theme."""
         return self.active.render(template_name, context)
 
+    def render_theme(self, slug: str, template_name: str, context: dict | None = None) -> str:
+        """
+        Render *template_name* using an installed (possibly inactive) theme *slug*
+        without switching the globally active theme or mutating global hooks.
+        """
+        if not _SLUG_RE.match(slug or "") or slug not in self.discover():
+            raise ThemeError(f"Theme '{slug}' is not installed.")
+        if self._active is not None and self._active.slug == slug:
+            return self.render(template_name, context)
+        preview_theme = Theme(slug, os.path.join(self.themes_dir, slug), self.hooks)
+        preview_theme._load_metadata()
+        if preview_theme.is_child:
+            parent = self._load_parent(preview_theme)
+            if parent is not None:
+                self._merge_templates(preview_theme, parent)
+        return preview_theme.render(template_name, context)
+
     def render_404(self, context: dict | None = None) -> str:
         return self.active.render_404(context)
 

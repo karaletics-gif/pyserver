@@ -27,6 +27,7 @@ from cms.settings.model import Setting
 from modules.admin import customizer
 from modules.admin.customizer import clean_url
 from modules.admin.menu import admin_url, submenu_item
+from modules.admin.widgets_catalog import WIDGET_TYPES, build_menu_tree, render_menu_html, render_widget_area
 from modules.auth.permissions import require_capability
 
 EDITABLE = {".html", ".css", ".js", ".py", ".json", ".txt", ".md"}
@@ -55,15 +56,7 @@ def _indexed(form: dict, prefix: str, fields: tuple[str, ...]) -> list[dict]:
 # ── Core filters applied to every theme ──────────────────────────────────────
 
 def _widget_html(area: str, widgets: list[dict]) -> str:
-    parts = []
-    for w in widgets:
-        title = f"<h3>{html_lib.escape(w.get('title', ''))}</h3>" if w.get("title") else ""
-        content = w.get("content", "")
-        body = content if w.get("type") == "html" else html_lib.escape(content).replace("\n", "<br>")
-        parts.append(f'<div class="py-widget">{title}{body}</div>')
-    if not parts:
-        return ""
-    return f'<aside class="py-widgets py-widgets-{area}" data-py-widget-area="{area}">{"".join(parts)}</aside>'
+    return render_widget_area(area, widgets)
 
 
 def _context_filter(ctx: dict) -> dict:
@@ -75,6 +68,8 @@ def _context_filter(ctx: dict) -> dict:
             triple = bool(existing) and len(existing[0]) == 3
             ctx[key] = [(label, url, "always") for label, url in items] if triple else items
     ctx["menus"] = menus
+    ctx["menus_tree"] = {loc: build_menu_tree(items) for loc, items in menus.items() if isinstance(items, list)}
+    ctx["menus_html"] = {loc: render_menu_html(items) for loc, items in menus.items() if isinstance(items, list)}
     stored = _json_setting("widgets", {})
     ctx["widgets"] = {area: _widget_html(area, stored.get(area, [])) for area in stored}
     return customizer.template_context(ctx)
@@ -213,16 +208,71 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
         if not supported("customize"):
             return flash_redirect(admin_url("themes"), "The active theme does not support Customize.", "err")
         if request.method == "POST":
+            action = request.form.get("action", "")
+            cs_uuid = request.form.get("changeset_uuid", "").strip()
+            if action == "discard":
+                deleted = customizer.delete_changeset(cs_uuid)
+                return Response.json({"ok": deleted, "discarded": cs_uuid})
+            cs_status = request.form.get("changeset_status", "").strip().lower()
+            preview_theme = request.form.get("theme", "").strip()
+            if cs_status in ("draft", "future"):
+                rec, errors = customizer.save_changeset(
+                    request.form,
+                    status=cs_status,
+                    changeset_uuid=cs_uuid,
+                    theme=preview_theme,
+                    author_id=request.user.id if request.user else None,
+                    publish_at=request.form.get("publish_at", ""),
+                    request=request,
+                )
+                if errors:
+                    return Response.json({"ok": False, "errors": errors}, status=422)
+                return Response.json({"ok": True, "changeset": rec})
+            if cs_uuid and not any(k in request.form for k in ("site_name", "cz_accent")):
+                rec = customizer.publish_changeset(cs_uuid, request=request)
+                if rec:
+                    return Response.json({"ok": True, "changeset": rec})
             _values, errors = customizer.save(request.form, request)
             if errors:
                 return Response.json({"ok": False, "errors": errors}, status=422)
+            if cs_uuid:
+                customizer.delete_changeset(cs_uuid)
             return Response.json({"ok": True})
-        preview = hooks.apply_filters("customizer.preview_url", "/", request)
+
+        req_theme = request.query_string.get("theme", "").strip()
+        installed = {t.slug: t for t in loader.available()}
+        target_theme = installed.get(req_theme, loader.active)
+        cs_uuid = request.query_string.get("changeset_uuid", "").strip()
+        cs = customizer.get_changeset(cs_uuid) if cs_uuid else None
+        values = customizer.saved_values(request)
+        if cs and isinstance(cs.get("values"), dict):
+            values.update(cs["values"])
+        base_preview = hooks.apply_filters("customizer.preview_url", "/", request)
+        params = []
+        if target_theme.slug != loader.active.slug:
+            params.append(f"preview_theme={target_theme.slug}")
+        if cs:
+            params.append(f"changeset_uuid={cs['uuid']}")
+        if params:
+            sep = "&" if "?" in base_preview else "?"
+            preview = f"{base_preview}{sep}{'&'.join(params)}"
+        else:
+            preview = base_preview
         return page(request, "customize.html", "appearance", "customize",
-                    sections=customizer.get_sections(request), values=customizer.saved_values(request),
+                    sections=customizer.get_sections(request), values=values,
                     positions=customizer.POSITIONS, preview_url=preview,
-                    active_theme=loader.active, themes_url=admin_url("themes"),
+                    active_theme=target_theme, live_theme=loader.active,
+                    is_theme_preview=target_theme.slug != loader.active.slug,
+                    changeset=cs,
+                    changesets=customizer.list_changesets(status="draft"),
+                    themes_url=admin_url("themes"),
                     preview_endpoint=admin_url("customize-preview"), save_endpoint=admin_url("customize"))
+
+    @router.get("/py-admin/customize-changesets.json")
+    @require_capability("manage_settings")
+    def customize_changesets_json(request: Request) -> Response:
+        status = request.query_string.get("status") or None
+        return Response.json({"data": customizer.list_changesets(status=status)})
 
     @router.post(admin_url("customize-preview"))
     @require_capability("manage_settings")
@@ -243,23 +293,46 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
         if request.method == "POST":
             menus = {}
             for location in ("primary", "footer"):
-                rows = _indexed(request.form, f"m_{location}_", ("label", "url"))
+                rows = _indexed(request.form, f"m_{location}_", ("id", "label", "url", "parent", "order"))
                 items = []
-                for row in rows:
+                for idx, row in enumerate(rows):
                     label, url = row["label"].strip()[:100], clean_url(row["url"])
                     if not label and not row["url"].strip():
                         continue
                     if not label or not url:
                         return flash_redirect(admin_url("nav-menus"),
                                               "Each menu item needs a label and a valid URL (/path or http(s)://).", "err")
-                    items.append({"label": label, "url": url})
-                menus[location] = items
+                    try:
+                        order = int(row["order"]) if row["order"].strip() else idx
+                    except ValueError:
+                        order = idx
+                    entry = {"label": label, "url": url}
+                    item_id = row["id"].strip()
+                    parent_id = row["parent"].strip()
+                    if item_id:
+                        entry["id"] = item_id[:40]
+                    if parent_id:
+                        entry["parent"] = parent_id[:40]
+                    if row["order"].strip():
+                        entry["order"] = order
+                    items.append((order, idx, entry))
+                items.sort(key=lambda t: (t[0], t[1]))
+                menus[location] = [t[2] for t in items]
             Setting.set_value("nav_menus", json.dumps(menus))
             return flash_redirect(admin_url("nav-menus"), "Menus saved.", "ok")
+        from cms.content.models import Post
+        from cms.taxonomy.service import list_terms
+        from database.orm import QuerySet
         stored = _json_setting("nav_menus", {})
+        quick_pages = QuerySet(Post).filter(content_type="page", status="published").order_by("title").limit(20).all()
+        quick_posts = QuerySet(Post).filter(content_type="post", status="published").order_by("-published_at").limit(15).all()
+        quick_categories = list_terms("category")[:20]
         return page(request, "menus.html", "appearance", "menus",
                     locations=[("primary", "Primary menu", stored.get("primary", [])),
-                               ("footer", "Footer menu", stored.get("footer", []))])
+                               ("footer", "Footer menu", stored.get("footer", []))],
+                    quick_pages=quick_pages,
+                    quick_posts=quick_posts,
+                    quick_categories=quick_categories)
 
     # ── Widgets ──────────────────────────────────────────────────────────────
 
@@ -275,15 +348,16 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
                 rows = _indexed(request.form, f"w_{area}_", ("title", "type", "content"))
                 data[area] = [
                     {"title": r["title"].strip()[:100],
-                     "type": "html" if r["type"] == "html" else "text",
+                     "type": r["type"] if r["type"] in WIDGET_TYPES else "text",
                      "content": r["content"][:10000]}
-                    for r in rows if r["title"].strip() or r["content"].strip()
+                    for r in rows if r["title"].strip() or r["content"].strip() or r["type"] in ("search", "recent_posts", "recent_comments", "archives", "categories", "tag_cloud", "calendar")
                 ]
             Setting.set_value("widgets", json.dumps(data))
             return flash_redirect(admin_url("widgets"), "Widgets saved.", "ok")
         stored = _json_setting("widgets", {})
         return page(request, "widgets.html", "appearance", "widgets",
-                    areas=[(slug, label, stored.get(slug, [])) for slug, label in areas.items()])
+                    areas=[(slug, label, stored.get(slug, [])) for slug, label in areas.items()],
+                    widget_types=WIDGET_TYPES)
 
     # ── Theme File Editor ────────────────────────────────────────────────────
 

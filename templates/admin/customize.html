@@ -9,17 +9,28 @@
 <body class="py-customizer-screen" data-save="<?= save_endpoint ?>" data-preview="<?= preview_endpoint ?>">
 <form id="cz-form" autocomplete="off">
 <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+<input type="hidden" name="theme" value="<?= active_theme.slug ?>">
+<input type="hidden" name="changeset_uuid" id="cz-changeset-uuid" value="<?= changeset['uuid'] if locals().get('changeset') and changeset else '' ?>">
 <aside id="cz-panel">
   <div class="cz-top">
     <a class="cz-close" href="<?= themes_url ?>" title="Close">&times;</a>
-    <span id="cz-status" class="cz-status">Published</span>
+    <span id="cz-status" class="cz-status"><?= 'Draft' if locals().get('changeset') and changeset else 'Published' ?></span>
+    <button type="button" id="cz-save-draft" class="cz-btn" style="margin-right:6px">Save Draft</button>
     <button type="submit" id="cz-publish" class="cz-publish" disabled>Publish</button>
   </div>
 
   <div id="cz-main" class="cz-view">
     <div class="cz-info">You are customizing<strong><?= site_name ?></strong></div>
-    <div class="cz-theme">Active theme<strong><?= active_theme.name ?></strong>
+    <div class="cz-theme"><?= 'Previewing inactive theme' if locals().get('is_theme_preview') else 'Active theme' ?><strong><?= active_theme.name ?></strong>
       <a class="cz-btn" href="<?= themes_url ?>">Change</a></div>
+    <?py if locals().get('changesets'): ?>
+    <div style="padding:8px 14px;font-size:12px;border-bottom:1px solid #dcdcde">
+      <strong>Draft changesets:</strong>
+      <?py for dcs in changesets[:3]: ?>
+        <a href="/py-admin/customize.py?changeset_uuid=<?= dcs['uuid'] ?>" style="margin-left:6px"><?= dcs['uuid'][:8] ?></a>
+      <?py end ?>
+    </div>
+    <?py end ?>
     <ul class="cz-list">
       <?py for s in sections: ?>
       <?py if s['link']: ?>
@@ -84,5 +95,26 @@
 <main id="cz-preview"><iframe id="cz-frame" title="Preview" src="<?= preview_url ?>"></iframe></main>
 <div id="cz-error" class="cz-error" hidden></div>
 <script src="/py-admin/assets/customize.js"></script>
+<script>
+(function () {
+  var btn = document.getElementById('cz-save-draft');
+  var form = document.getElementById('cz-form');
+  var status = document.getElementById('cz-status');
+  var uuidInput = document.getElementById('cz-changeset-uuid');
+  if (!btn || !form) return;
+  btn.addEventListener('click', function () {
+    var data = new FormData(form);
+    data.set('changeset_status', 'draft');
+    fetch('/py-admin/customize.py', { method: 'POST', body: data })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res && res.ok && res.changeset) {
+          uuidInput.value = res.changeset.uuid;
+          if (status) status.textContent = 'Draft saved';
+        }
+      });
+  });
+})();
+</script>
 </body>
 </html>

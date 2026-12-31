@@ -145,6 +145,24 @@ def theme_render(template: str, request: Request, extra: dict = None) -> str:
             image_url=ctx.get("featured_image_url", "") or "",
             post=target,
         )
+    # Admin-only live preview for inactive themes (?preview_theme=) and draft changesets (?changeset_uuid=)
+    preview_theme = request.query_string.get("preview_theme", "").strip()
+    cs_uuid = request.query_string.get("changeset_uuid", "").strip()
+    if request.user and (preview_theme or cs_uuid):
+        from modules.auth.permissions import can
+        if can(request.user, "manage_settings"):
+            from modules.admin import customizer
+            overlay = None
+            if cs_uuid:
+                cs = customizer.get_changeset(cs_uuid)
+                if cs and isinstance(cs.get("values"), dict):
+                    overlay = cs["values"]
+                    if not preview_theme and cs.get("theme"):
+                        preview_theme = cs["theme"]
+            with customizer.preview_override_values(overlay):
+                if preview_theme and preview_theme in loader.discover():
+                    return loader.render_theme(preview_theme, template, ctx)
+                return loader.render(template, ctx)
     return loader.render(template, ctx)
 
 def admin_render(template: str, request: Request, extra: dict = None) -> str:
