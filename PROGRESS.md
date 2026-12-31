@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 23/23 Suites Passing)
+## Test Suite Status (All Green — 24/24 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -30,6 +30,16 @@
 | **Phase 2.2 Media Pipeline Smoke** | **`python tests/smoke_phase2_media.py`** | **PASS (`0`)** |
 | **Phase 2.3 Rewrites, Feeds, Sitemaps & SEO Smoke** | **`python tests/smoke_phase2_discovery.py`** | **PASS (`0`)** |
 | **Phase 2.4 Settings & Enqueue Smoke** | **`python tests/smoke_phase2_settings_enqueue.py`** | **PASS (`0`)** |
+| **Phase 2.5 Security & DB Sessions Smoke** | **`python tests/smoke_phase2_security_sessions.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 2.5 — Persistent DB Sessions, Action Nonces, Rate Limiting & `SECRET_KEY` Persistence)
+
+- [x] Persistent DB-backed `SessionStore` (`modules/auth/sessions.py`, enabled in `app.py` via `sessions.use_db(True)`): SHA-256-hashed `token_hash` primary key in `sessions` table (never stores raw tokens at rest), survives restarts, lazy expiry reaping, full `update`/`delete`/`delete_for_user`/`update_for_user`/`count_for_user` support, while keeping pure in-memory mode for standalone unit tests — smoke tested
+- [x] Action-scoped expiring HMAC nonces & auto-persisted `SECRET_KEY` (`blocks/nonces.py`): 12–24h tick windows (`1`/`2`/`False`), bound to `(action, user_id, session_token)`, `nonce_url()`, `nonce_field()`, and `get_secret_key()` persisting into `py_options._secret_key` (wired into post-password HMAC cookies too) — smoke tested
+- [x] Sliding-window `RateLimiter` & brute-force lockout (`blocks/rate_limit.py`): configurable `LOGIN_MAX_ATTEMPTS`/`LOGIN_WINDOW_SECONDS`/`LOGIN_LOCKOUT_SECONDS`, shared lockout returning `429` + `Retry-After` on both `/login` and `/py-login`, and `/forgot-password` per-IP throttle (5 req / 15 min) — smoke tested
+- [x] `Secure` `pyflash` cookie parity (`blocks/flash.py`, `app.py::_redirect_with_flash`) matching `config.SECURE_COOKIES` (`auto`/`true`/`false`) — smoke tested
 
 ---
 
@@ -208,7 +218,7 @@
 7. [x] **Media Pipeline** — completed in Phase 2.2 (install optional `Pillow` to activate server-side resize/crop/rotate/WebP thumbnails; AVIF/chunked upload optional later)
 8. [x] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** — completed in Phase 2.3 (Settings → Permalinks/Reading UI coming in Phase 2.4)
 9. [x] **All 7 Settings Screens + Settings API + Enqueue API** — completed in Phase 2.4
-10. [ ] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key & `bcrypt` (`$wp$2y$`) WP 6.8+ import compatibility**
+10. [x] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key** — completed in Phase 2.5 (live `bcrypt` `$wp$2y$` package dependency test optional if importing WP 6.8+ DBs)
 
 ### Phase 3 — Plugins, Full REST API, Tools & Ops
 11. [ ] **Plugin System** (`plugins/`, lifecycle hooks, zip installer, Plugin File Editor, `mu-plugins/`, drop-ins, `DISALLOW_FILE_MODS`, Recovery Mode)

@@ -31,17 +31,25 @@ COOKIE_NAME = "pyflash"
 COOKIE_MAXAGE = 30      # seconds – just long enough for one redirect
 
 
-def set_flash(response: Response, message: str, kind: str = "ok") -> None:
+def set_flash(response: Response, message: str, kind: str = "ok", request=None) -> None:
     """
     Attach a flash message to *response* via a short-lived cookie.
 
     kind: "ok" | "err" | "info"
     """
+    from core import config
     payload = base64.b64encode(
         json.dumps({"m": message, "k": kind}).encode()
     ).decode()
+    secure = ""
+    if config.SECURE_COOKIES == "true":
+        secure = "; Secure"
+    elif config.SECURE_COOKIES == "auto" and request is not None:
+        proto = request.header("X-Forwarded-Proto", "") if hasattr(request, "header") else request.headers.get("X-Forwarded-Proto", "")
+        if proto.lower() == "https":
+            secure = "; Secure"
     response.set_cookie(
-        f"{COOKIE_NAME}={payload}; Max-Age={COOKIE_MAXAGE}; Path=/; HttpOnly; SameSite=Lax"
+        f"{COOKIE_NAME}={payload}; Max-Age={COOKIE_MAXAGE}; Path=/; HttpOnly; SameSite=Lax{secure}"
     )
 
 

@@ -123,6 +123,14 @@ def register_login_routes(router, render) -> None:
 
         form = dict(request.form)
         email = form.get("email", "").strip()
+        from blocks.rate_limit import check_login_lockout, clear_login_failures, client_ip, record_login_failure
+        ip = client_ip(request)
+        lock_secs = check_login_lockout(ip, email)
+        if lock_secs:
+            resp = page(request, next_url, {"email": email}, error=f"Too many failed attempts. Try again in {lock_secs} seconds.")
+            resp.status = 429
+            resp.set_header("Retry-After", str(lock_secs))
+            return resp
         try:
             hooks.run_hook("auth.login.before", request, form)
             errors = hooks.apply_filters("auth.login.validate", [], form, request)
@@ -139,10 +147,12 @@ def register_login_routes(router, render) -> None:
                 sessions.delete(token)
                 raise AuthError(verdict if isinstance(verdict, str) else "Sign in is not permitted.")
         except AuthError as exc:
+            record_login_failure(ip, email)
             message = hooks.apply_filters("auth.login.error_message", str(exc), exc, request)
             hooks.run_hook("auth.login.failed", email, message, request)
             return page(request, next_url, {"email": email}, error=message)
 
+        clear_login_failures(ip, email)
         hooks.run_hook("auth.login.after", user, request)
         response = Response.redirect(destination(user, next_url, request))
         response.set_cookie(sessions.make_cookie(token, request=request))

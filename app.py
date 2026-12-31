@@ -51,6 +51,7 @@ log = get_logger("app")
 # ── Auth ──────────────────────────────────────────────────────────────────────
 from cms.middleware  import AuthMiddleware
 from modules.auth.sessions    import sessions
+sessions.use_db(True)
 from modules.auth.permissions import require_login, require_capability, can, ROLE_HIERARCHY, SELF_REGISTER_ROLES
 from modules.auth.service     import (
     register as auth_register,
@@ -151,9 +152,9 @@ def admin_render(template: str, request: Request, extra: dict = None) -> str:
     if extra: ctx.update(extra)
     return _admin_tpl.render_file(template, ctx)
 
-def _redirect_with_flash(location: str, message: str, kind: str = "ok") -> Response:
+def _redirect_with_flash(location: str, message: str, kind: str = "ok", request=None) -> Response:
     resp = Response.redirect(location)
-    set_flash(resp, message, kind)
+    set_flash(resp, message, kind, request=request)
     return resp
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -287,7 +288,8 @@ def _pw_cookie_name(post_id: int) -> str:
 
 def _pw_cookie_value(post: Post) -> str:
     import hashlib, hmac
-    key = (config.SECRET_KEY or "pyserver-post-pw-dev-key").encode("utf-8")
+    from blocks.nonces import get_secret_key
+    key = get_secret_key().encode("utf-8")
     return hmac.new(key, f"{post.id}:{post.post_password}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -976,6 +978,18 @@ def login_page(request: Request) -> Response:
         return resp
     form = dict(request.form)
     email = form.get("email", "")
+    from blocks.rate_limit import check_login_lockout, clear_login_failures, client_ip, record_login_failure
+    ip = client_ip(request)
+    lock_secs = check_login_lockout(ip, email)
+    if lock_secs:
+        resp = Response.html(admin_render("login.html", request, {
+            "error": f"Too many failed sign-in attempts. Try again in {lock_secs} seconds.",
+            "prefill_email": email,
+            "form_before": hooks.apply_filters("auth.login.form_before", "", request),
+            "form_after": hooks.apply_filters("auth.login.form_after", "", request),
+        }), status=429)
+        resp.set_header("Retry-After", str(lock_secs))
+        return resp
     try:
         hooks.run_hook("auth.login.before", request, form)
         errors = hooks.apply_filters("auth.login.validate", [], form, request)
@@ -993,6 +1007,7 @@ def login_page(request: Request) -> Response:
             sessions.delete(token)
             raise AuthError(verdict if isinstance(verdict, str) else "Sign in is not permitted.")
     except AuthError as e:
+        record_login_failure(ip, email)
         message = hooks.apply_filters("auth.login.error_message", str(e), e, request)
         hooks.run_hook("auth.login.failed", email, message, request)
         return Response.html(admin_render("login.html", request, {
@@ -1000,6 +1015,7 @@ def login_page(request: Request) -> Response:
             "form_before": hooks.apply_filters("auth.login.form_before", "", request),
             "form_after": hooks.apply_filters("auth.login.form_after", "", request),
         }))
+    clear_login_failures(ip, email)
     hooks.run_hook("auth.login.after", user, request)
     default_dest = next_url or "/dashboard"
     chosen = hooks.apply_filters("auth.login.redirect", default_dest, user, request)
@@ -1062,6 +1078,15 @@ def forgot_password_page(request: Request) -> Response:
         resp = Response.html("")
         tok = issue_anon_csrf(request, resp)
         resp.body = admin_render("forgot_password.html", request, {"message": None, "error": None, "csrf_token": tok})
+        return resp
+    from blocks.rate_limit import client_ip, limiter
+    allowed, retry = limiter.allow("forgot_pw", client_ip(request), limit=5, window_seconds=900)
+    if not allowed:
+        resp = Response.html(admin_render("forgot_password.html", request, {
+            "message": None,
+            "error": f"Too many password reset requests. Try again in {retry} seconds.",
+        }), status=429)
+        resp.set_header("Retry-After", str(retry))
         return resp
     ident = request.form.get("identifier", "").strip()
     if ident:

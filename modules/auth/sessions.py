@@ -30,20 +30,26 @@ Usage
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import time
 import threading
 from typing import Any
 
 
+def _token_hash(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
 # ── Session store ─────────────────────────────────────────────────────────────
 
 class SessionStore:
     """
-    Thread-safe in-memory session store.
+    Thread-safe session store with optional persistent DB backing (`use_db()`).
 
-    Each entry:
-        token → {"_created": float, "_accessed": float, **data}
+    In DB mode, raw session tokens are SHA-256 hashed before storage so a DB
+    dump cannot impersonate active users, and sessions survive restarts.
     """
 
     COOKIE_NAME  = "pysess"
@@ -56,17 +62,64 @@ class SessionStore:
         self._store: dict[str, dict] = {}
         self._lock   = threading.Lock()
         self._reads  = 0
+        self._db_enabled = False
+
+    def use_db(self, enabled: bool = True) -> None:
+        """Enable/disable persistent DB storage (table: sessions)."""
+        self._db_enabled = bool(enabled)
+        if self._db_enabled:
+            self._ensure_table()
+
+    def _ensure_table(self) -> None:
+        from database.orm import get_connection
+        conn = get_connection()
+        mysql = getattr(conn, "dialect", "sqlite") == "mysql"
+        if mysql:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS `sessions` ("
+                "`token_hash` VARCHAR(64) NOT NULL PRIMARY KEY,"
+                "`user_id` INT NOT NULL DEFAULT 0,"
+                "`data_json` LONGTEXT NOT NULL,"
+                "`created_at` DOUBLE NOT NULL,"
+                "`accessed_at` DOUBLE NOT NULL,"
+                "`expires_at` DOUBLE NOT NULL,"
+                "INDEX `idx_sessions_user` (`user_id`),"
+                "INDEX `idx_sessions_exp` (`expires_at`)"
+                ")"
+            )
+        else:
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS "sessions" ('
+                '"token_hash" TEXT PRIMARY KEY,'
+                '"user_id" INTEGER NOT NULL DEFAULT 0,'
+                '"data_json" TEXT NOT NULL,'
+                '"created_at" REAL NOT NULL,'
+                '"accessed_at" REAL NOT NULL,'
+                '"expires_at" REAL NOT NULL'
+                ")"
+            )
+            conn.execute('CREATE INDEX IF NOT EXISTS "idx_sessions_user" ON "sessions" ("user_id")')
+            conn.execute('CREATE INDEX IF NOT EXISTS "idx_sessions_exp" ON "sessions" ("expires_at")')
+        conn.commit()
 
     # ── Public API ────────────────────────────────────────────────────────────
 
     def create(self, **data: Any) -> str:
         """
         Store *data* under a fresh random token and return the token.
-
-        Typical call: sessions.create(user_id=42, role="admin")
         """
         token = self._new_token()
         now   = time.time()
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            conn.execute(
+                'INSERT INTO "sessions" ("token_hash", "user_id", "data_json", "created_at", "accessed_at", "expires_at") '
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [_token_hash(token), int(data.get("user_id") or 0), json.dumps(data, default=str), now, now, now + self._ttl],
+            )
+            conn.commit()
+            return token
         with self._lock:
             self._store[token] = {"_created": now, "_accessed": now, **data}
         return token
@@ -78,6 +131,33 @@ class SessionStore:
         """
         if not token:
             return None
+        now = time.time()
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            self._reads += 1
+            if self._reads % self.REAP_EVERY == 0:
+                self._reap_db()
+            th = _token_hash(token)
+            row = conn.execute(
+                'SELECT "data_json", "expires_at" FROM "sessions" WHERE "token_hash" = ?',
+                [th],
+            ).fetchone()
+            if row is None:
+                return None
+            exp = float(row["expires_at"])
+            if now > exp:
+                conn.execute('DELETE FROM "sessions" WHERE "token_hash" = ?', [th])
+                conn.commit()
+                return None
+            conn.execute('UPDATE "sessions" SET "accessed_at" = ? WHERE "token_hash" = ?', [now, th])
+            conn.commit()
+            try:
+                data = json.loads(row["data_json"])
+                return {k: v for k, v in data.items() if not k.startswith("_")}
+            except (ValueError, TypeError):
+                return None
+
         with self._lock:
             self._reads += 1
             if self._reads % self.REAP_EVERY == 0:
@@ -86,15 +166,30 @@ class SessionStore:
             entry = self._store.get(token)
             if entry is None:
                 return None
-            if time.time() - entry["_created"] > self._ttl:
+            if now - entry["_created"] > self._ttl:
                 del self._store[token]
                 return None
 
-            entry["_accessed"] = time.time()
+            entry["_accessed"] = now
             return {k: v for k, v in entry.items() if not k.startswith("_")}
 
     def update(self, token: str, **data: Any) -> bool:
         """Merge *data* into an existing session. Returns False if not found."""
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            th = _token_hash(token)
+            row = conn.execute('SELECT "data_json" FROM "sessions" WHERE "token_hash" = ?', [th]).fetchone()
+            if row is None:
+                return False
+            cur = json.loads(row["data_json"])
+            cur.update(data)
+            conn.execute(
+                'UPDATE "sessions" SET "data_json" = ?, "user_id" = ?, "accessed_at" = ? WHERE "token_hash" = ?',
+                [json.dumps(cur, default=str), int(cur.get("user_id") or 0), time.time(), th],
+            )
+            conn.commit()
+            return True
         with self._lock:
             if token not in self._store:
                 return False
@@ -103,11 +198,29 @@ class SessionStore:
 
     def delete(self, token: str) -> None:
         """Destroy a session (logout)."""
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            conn.execute('DELETE FROM "sessions" WHERE "token_hash" = ?', [_token_hash(token)])
+            conn.commit()
+            return
         with self._lock:
             self._store.pop(token, None)
 
     def delete_for_user(self, user_id: int, exclude_token: str | None = None) -> int:
         """Invalidate sessions belonging to *user_id* (optionally keeping *exclude_token*)."""
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            if exclude_token:
+                cur = conn.execute(
+                    'DELETE FROM "sessions" WHERE "user_id" = ? AND "token_hash" != ?',
+                    [int(user_id), _token_hash(exclude_token)],
+                )
+            else:
+                cur = conn.execute('DELETE FROM "sessions" WHERE "user_id" = ?', [int(user_id)])
+            conn.commit()
+            return int(cur.rowcount or 0)
         with self._lock:
             victims = [
                 t for t, d in self._store.items()
@@ -118,8 +231,16 @@ class SessionStore:
             return len(victims)
 
     def count_for_user(self, user_id: int) -> int:
-        """Return number of active in-memory sessions for *user_id*."""
+        """Return number of active sessions for *user_id*."""
         now = time.time()
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            row = conn.execute(
+                'SELECT COUNT(*) AS cnt FROM "sessions" WHERE "user_id" = ? AND "expires_at" >= ?',
+                [int(user_id), now],
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
         with self._lock:
             return sum(
                 1 for d in self._store.values()
@@ -128,6 +249,22 @@ class SessionStore:
 
     def update_for_user(self, user_id: int, **data: Any) -> int:
         """Update all active sessions belonging to *user_id*. Returns count."""
+        if self._db_enabled:
+            from database.orm import get_connection
+            conn = get_connection()
+            rows = conn.execute(
+                'SELECT "token_hash", "data_json" FROM "sessions" WHERE "user_id" = ?',
+                [int(user_id)],
+            ).fetchall()
+            for r in rows:
+                cur = json.loads(r["data_json"])
+                cur.update(data)
+                conn.execute(
+                    'UPDATE "sessions" SET "data_json" = ? WHERE "token_hash" = ?',
+                    [json.dumps(cur, default=str), r["token_hash"]],
+                )
+            conn.commit()
+            return len(rows)
         with self._lock:
             count = 0
             for entry in self._store.values():
@@ -137,8 +274,21 @@ class SessionStore:
             return count
 
     def count(self) -> int:
+        if self._db_enabled:
+            from database.orm import get_connection
+            row = get_connection().execute(
+                'SELECT COUNT(*) AS cnt FROM "sessions" WHERE "expires_at" >= ?',
+                [time.time()],
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
         with self._lock:
             return len(self._store)
+
+    def _reap_db(self) -> None:
+        from database.orm import get_connection
+        conn = get_connection()
+        conn.execute('DELETE FROM "sessions" WHERE "expires_at" < ?', [time.time()])
+        conn.commit()
 
     # ── Cookie helpers ─────────────────────────────────────────────────────────
 
