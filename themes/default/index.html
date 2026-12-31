@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= (post.display_title if post else None) or (page.display_title if page else None) or locals().get("archive_title") or page_title or site_name ?></title>
     <?py if post and post.meta_desc: ?><meta name="description" content="<?= post.meta_desc ?>"><?py elif page and page.meta_desc: ?><meta name="description" content="<?= page.meta_desc ?>"><?py end ?>
+    <?=! locals().get("seo_head", "") ?>
     <style>
         body { max-width: 900px; margin: 0 auto; padding: 24px; color: #202b30; background: #f3f6f4; font: 16px/1.6 Georgia, serif }
         header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0; flex-wrap: wrap }

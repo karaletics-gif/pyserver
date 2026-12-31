@@ -18,6 +18,22 @@ class Router:
     def __init__(self):
         # Each entry: (pattern, param_names, allowed_methods, handler)
         self._routes: list[tuple] = []
+        self._fallback = None
+
+    def set_fallback(self, fn: Callable) -> None:
+        """Register a fallback handler invoked only when no static/param route matches."""
+        self._fallback = fn
+
+    def regex(self, raw_pattern: str, methods: list[str] | None = None):
+        """Decorator to register a raw regular-expression route."""
+        allowed = [m.upper() for m in (methods or ["GET"])]
+        compiled = re.compile(raw_pattern)
+
+        def decorator(fn: Callable):
+            self._routes.append((compiled, [], allowed, fn))
+            return fn
+
+        return decorator
 
     # ── Registration ─────────────────────────────────────────────────────────
 
@@ -51,8 +67,10 @@ class Router:
                 path_matched = True
                 if request.method not in allowed_methods:
                     continue
-                kwargs = dict(zip(param_names, match.groups()))
+                kwargs = dict(zip(param_names, match.groups())) if param_names else {}
                 try:
+                    if not param_names and match.groups():
+                        return handler(request, *match.groups())
                     return handler(request, **kwargs)
                 except Exception as exc:
                     from blocks.logger import get_logger
@@ -68,6 +86,10 @@ class Router:
                         f"<h1>500 – Internal Server Error</h1>{detail}",
                         status=500,
                     )
+        if not path_matched and self._fallback is not None:
+            fb_resp = self._fallback(request)
+            if fb_resp is not None:
+                return fb_resp
         return Response.method_not_allowed() if path_matched else Response.not_found()
 
     # ── Helpers ───────────────────────────────────────────────────────────────

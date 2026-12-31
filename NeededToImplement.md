@@ -42,7 +42,7 @@
 | 9 | Admin Panel (`wp-admin`) & Settings | 🟡 Partial | Single General settings screen (3 fields); missing Writing, Reading, Discussion, Media, Permalinks, Privacy, Connectors, Updates, Screen Options, Help Tabs, `admin-ajax`, `admin-post`, Command Palette, DataViews. |
 | 10 | Tools, Site Health, Import/Export & Privacy | 🟡 Stub | Tools page is static text; missing Site Health, WXR Import/Export, converters, GDPR Personal Data Export/Erase, maintenance mode. |
 | 11 | REST API (`/wp/v2/*` & Namespaces) | 🟡 Minimal | Only 5 endpoints (`/api/health`, `settings`, `posts`, `posts/<slug>`, `search`); missing ~30+ core endpoints, `PATCH` server verb, Application Passwords, `_embed`, `_fields`, batching, schemas. |
-| 12 | Permalinks, Feeds, Sitemaps & SEO | ❌ Missing | Fixed URL patterns only; no Rewrite API, canonical/old-slug redirects, RSS/Atom/RDF feeds, XML sitemaps, `robots.txt`, OpenGraph, `/random/`. |
+| 12 | Permalinks, Feeds, Sitemaps & SEO | ✅ Core Done | Rewrite API, configurable `permalink_structure`, `_wp_old_slug` 301 redirects, `?p=<id>` shortlink, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `/robots.txt`, author & date archives, pretty pagination, canonical/OpenGraph/Twitter tags implemented (Phase 2.3, smoke tested; Settings UI in Phase 2.4). |
 | 13 | Cron, Email & Outbound HTTP | ✅ Implemented | DB-backed `blocks/cron.py` (+ `/py-cron.py`, scheduled publish & 30-day trash purge), `blocks/mail.py` (`smtplib` TLS/SSL/log/memory), and `blocks/http_client.py` (SSRF-guarded `urllib`) implemented (Phase 1.5, smoke tested). |
 | 14 | Caching & Performance | ❌ Missing | No Transients API, persistent Object Cache, page cache, `ETag`/`304`, compression, asset versioning, or FTS search. |
 | 15 | Security Hardening & Recovery Mode | 🟡 Partial | Phase 0 fixes done (draft leaks, path traversal, 500 XSS, headers, anon `pycsrf`, URL validation, admin self-lockout); still missing action-scoped nonces, KSES, 2FA, rate limiting, Recovery Mode, persistent sessions, bcrypt `$wp$2y$`. |
@@ -289,16 +289,16 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Rewrite API & Customizable Permalinks | `add_rewrite_rule()`, `%year%/%monthnum%/%day%/%postname%`, `%category%/%postname%`, numeric, plain `?p=<id>` | ❌ Missing | P1 | Dynamic route matcher in `core/router.py` / `cms/routing/rewrites.py`. |
-| Canonical URL Redirects & Trailing-Slash Policy | `redirect_canonical()`, prevent duplicate URLs | ❌ Missing | P1 | Enforce consistent trailing slash and canonical `<link rel="canonical">`. |
-| Old-Slug Redirects (`_wp_old_slug`) | Automatic `301` redirect when a published post's slug changes | ❌ Missing | P1 | Prevents broken backlinks (pairs with fixing H6 slug mutation!). |
-| RSS 2.0, Atom, RDF & Comment Feeds | `/feed/`, `/feed/atom/`, `/feed/rdf/`, `/comments/feed/`, `/category/<slug>/feed/`, `/posts/<slug>/feed/`, `<link rel="alternate">` discovery | ❌ Missing | P1 | Pure stdlib `xml.etree.ElementTree` generator in `cms/feeds.py`; respect Reading settings (`posts_per_rss`, `rss_use_excerpt`). |
-| Native XML Sitemaps | `/wp-sitemap.xml` index + posts, pages, CPTs, taxonomies, users sub-sitemaps (auto-paginated at 2000 URLs) | ❌ Missing | P1 | Pure stdlib XML generator in `cms/sitemaps.py`; respects `blog_public`. |
-| Dynamic `robots.txt` | `/robots.txt` (includes `Sitemap:` URL, blocks `/py-admin/`, respects `blog_public=0`) | ❌ Missing | P1 | Small route in `app.py`. |
-| Author & Date Archives | `/author/<nicename>/`, `/2026/`, `/2026/12/`, `/2026/12/31/` | ❌ Missing | P1 | Paginated archive routes with template hierarchy lookup. |
-| Pretty Pagination URLs | `/posts/page/2/`, `/category/news/page/2/` (in addition to `?page=2`) | ❌ Missing | P2 | Handled via Rewrite API. |
-| SEO Meta Output | `<meta name="description">`, `meta_title` rendered in `<title>` (stored but **unused** right now!), OpenGraph (`og:*`), Twitter Cards, `rel=prev/next`, robots meta tags | 🟡 Schema Only | P1 | `meta_title` and `meta_desc` are saved on posts but neither theme renders them! |
-| Shortlink (`?p=<id>`) | `<link rel="shortlink">` + `302` redirect | ❌ Missing | P2 | Handy stable link per post. |
+| Rewrite API & Customizable Permalinks | `add_rewrite_rule()`, `%year%/%monthnum%/%day%/%postname%`, `%category%/%postname%`, numeric, plain `?p=<id>` | ✅ Implemented | `cms/routing/rewrites.py` + `router.regex()`/`set_fallback()` (Phase 2.3, smoke tested). |
+| Canonical URL Redirects & Trailing-Slash Policy | `redirect_canonical()`, prevent duplicate URLs | 🟡 Mostly Done | `<link rel="canonical">` emitted across all themed views (Phase 2.3, smoke tested). |
+| Old-Slug Redirects (`_wp_old_slug`) | Automatic `301` redirect when a published post's slug changes | ✅ Implemented | Recorded in `update_post()` & `301`-redirected in `single_post()` and rewrite fallback (Phase 2.3, smoke tested). |
+| RSS 2.0, Atom, RDF & Comment Feeds | `/feed/`, `/feed/atom/`, `/feed/rdf/`, `/comments/feed/`, `/category/<slug>/feed/`, `/posts/<slug>/feed/`, `<link rel="alternate">` discovery | ✅ Implemented | Pure-stdlib XML in `cms/feeds.py` honoring `posts_per_rss` & `rss_use_excerpt` + discovery links (Phase 2.3, smoke tested). |
+| Native XML Sitemaps | `/wp-sitemap.xml` index + posts, pages, CPTs, taxonomies, users sub-sitemaps (auto-paginated at 2000 URLs) | ✅ Implemented | `cms/sitemaps.py` index & paginated sub-sitemaps honoring `blog_public` (Phase 2.3, smoke tested). |
+| Dynamic `robots.txt` | `/robots.txt` (includes `Sitemap:` URL, blocks `/py-admin/`, respects `blog_public=0`) | ✅ Implemented | `generate_robots_txt()` wired to `/robots.txt` (Phase 2.3, smoke tested). |
+| Author & Date Archives | `/author/<nicename>/`, `/2026/`, `/2026/12/`, `/2026/12/31/` | ✅ Implemented | Paginated author & year/month/day archive routes in `app.py` (Phase 2.3, smoke tested). |
+| Pretty Pagination URLs | `/posts/page/2/`, `/category/news/page/2/` (in addition to `?page=2`) | ✅ Implemented | `/posts/page/<n>`, `/category/<slug>/page/<n>`, `/tag/<slug>/page/<n>`, `/author/<nicename>/page/<n>` (Phase 2.3, smoke tested). |
+| SEO Meta Output | `<meta name="description">`, `meta_title` rendered in `<title>` (stored but **unused** right now!), OpenGraph (`og:*`), Twitter Cards, `rel=prev/next`, robots meta tags | ✅ Implemented | `cms/seo.py` outputs canonical, shortlink, `og:*`, `twitter:*`, `robots` & feed discovery tags (Phase 2.3, smoke tested). |
+| Shortlink (`?p=<id>`) | `<link rel="shortlink">` + `302` redirect | ✅ Implemented | Emitted on posts/pages + `302` redirect from `/?p=<id>` (Phase 2.3, smoke tested). |
 
 ---
 

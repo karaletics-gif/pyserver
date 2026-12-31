@@ -122,8 +122,24 @@ def _base_ctx(request: Request) -> dict:
     return ctx
 
 def theme_render(template: str, request: Request, extra: dict = None) -> str:
+    from cms.seo import build_seo_tags
     ctx = _base_ctx(request)
     if extra: ctx.update(extra)
+    if "seo_head" not in ctx:
+        target = ctx.get("post") or ctx.get("page")
+        base = _base_url(request)
+        canon = ""
+        if target is None:
+            canon = f"{base}{request.path}"
+        ctx["seo_head"] = build_seo_tags(
+            base_url=base,
+            site_name=ctx.get("site_name", "PyServer"),
+            title=(ctx.get("archive_title") or ctx.get("page_title") or ctx.get("site_name", "PyServer")) if target is None else "",
+            description=(ctx.get("archive_description") or ctx.get("site_tagline", "")) if target is None else "",
+            canonical_url=canon,
+            image_url=ctx.get("featured_image_url", "") or "",
+            post=target,
+        )
     return loader.render(template, ctx)
 
 def admin_render(template: str, request: Request, extra: dict = None) -> str:
@@ -158,6 +174,13 @@ def theme_asset(request: Request, slug: str, filename: str) -> Response:
 
 @router.get("/")
 def home(request: Request) -> Response:
+    raw_p = request.query_string.get("p", "").strip()
+    if raw_p.isdigit():
+        from cms.routing.rewrites import get_permalink
+        item = QuerySet(Post).filter(id=int(raw_p)).first()
+        if item and item.is_published and item.content_type in ("post", "page"):
+            return Response.redirect(get_permalink(item))
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
     publish_due_scheduled_posts()
     per_page = 6
     posts, total = list_posts(status="published", per_page=per_page, sticky_first=True)
@@ -594,6 +617,10 @@ def single_post(request: Request, slug: str) -> Response:
         clear_flash(resp)
         return resp
     except NotFoundError:
+        from cms.routing.rewrites import find_post_by_old_slug, get_permalink
+        moved = find_post_by_old_slug(slug)
+        if moved is not None:
+            return Response.redirect(get_permalink(moved), permanent=True)
         html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)
 
@@ -644,6 +671,233 @@ def tag_archive(request: Request, slug: str) -> Response:
 @router.get("/taxonomy/<taxonomy>/<slug>")
 def taxonomy_archive(request: Request, taxonomy: str, slug: str) -> Response:
     return _render_term_archive(request, taxonomy, slug, "taxonomy")
+
+# ── Pretty pagination, feeds, sitemaps, robots, author & date archives ───────
+
+@router.get("/posts/page/<pageno>")
+def post_list_paged(request: Request, pageno: str) -> Response:
+    publish_due_scheduled_posts()
+    try:
+        page_num = max(1, int(pageno))
+    except ValueError:
+        return Response.not_found()
+    try:
+        per_page = max(1, min(100, int(Setting.get_value("posts_per_page", "10"))))
+    except (TypeError, ValueError):
+        per_page = 10
+    posts, total = list_posts(status="published", page=page_num, per_page=per_page, sticky_first=True)
+    pages = (total + per_page - 1) // per_page if total else 0
+    html = theme_render("index", request, {
+        "posts": posts, "total_posts": total,
+        "featured_images": {p.id: get_featured_image_url(p.id) for p in posts},
+        "sticky_ids": set(get_sticky_post_ids()),
+        "current_page": page_num, "per_page": per_page, "total_pages": pages,
+        "show_hero": False,
+        "prev_page": page_num - 1 if page_num > 1 else None,
+        "next_page": page_num + 1 if page_num < pages else None,
+    })
+    return Response.html(html)
+
+@router.get("/category/<slug>/page/<pageno>")
+def category_archive_paged(request: Request, slug: str, pageno: str) -> Response:
+    request.query_string["page"] = pageno
+    return _render_term_archive(request, "category", slug, "category")
+
+@router.get("/tag/<slug>/page/<pageno>")
+def tag_archive_paged(request: Request, slug: str, pageno: str) -> Response:
+    request.query_string["page"] = pageno
+    return _render_term_archive(request, "post_tag", slug, "tag")
+
+def _feed_posts(limit: int | None = None):
+    publish_due_scheduled_posts()
+    if limit is None:
+        try:
+            limit = max(1, min(100, int(Setting.get_value("posts_per_rss", "10"))))
+        except (TypeError, ValueError):
+            limit = 10
+    posts, _ = list_posts(status="published", per_page=limit)
+    full_text = str(Setting.get_value("rss_use_excerpt", "0")).lower() not in ("1", "true", "yes")
+    return posts, full_text
+
+@router.regex(r"^/feed/?$")
+def rss_feed_route(request: Request) -> Response:
+    from cms.feeds import generate_rss
+    posts, full_text = _feed_posts()
+    base = _base_url(request)
+    xml = generate_rss(
+        posts,
+        title=Setting.get_value("site_name", "PyServer"),
+        link=f"{base}/",
+        description=Setting.get_value("site_tagline", ""),
+        feed_url=f"{base}/feed/",
+        full_text=full_text,
+    )
+    return Response(body=xml, status=200, content_type="application/rss+xml; charset=utf-8")
+
+@router.regex(r"^/feed/atom/?$")
+def atom_feed_route(request: Request) -> Response:
+    from cms.feeds import generate_atom
+    posts, full_text = _feed_posts()
+    base = _base_url(request)
+    xml = generate_atom(
+        posts,
+        title=Setting.get_value("site_name", "PyServer"),
+        link=f"{base}/",
+        subtitle=Setting.get_value("site_tagline", ""),
+        feed_url=f"{base}/feed/atom/",
+        full_text=full_text,
+    )
+    return Response(body=xml, status=200, content_type="application/atom+xml; charset=utf-8")
+
+@router.regex(r"^/feed/rdf/?$")
+def rdf_feed_route(request: Request) -> Response:
+    from cms.feeds import generate_rdf
+    posts, _ = _feed_posts()
+    base = _base_url(request)
+    xml = generate_rdf(
+        posts,
+        title=Setting.get_value("site_name", "PyServer"),
+        link=f"{base}/",
+        description=Setting.get_value("site_tagline", ""),
+        feed_url=f"{base}/feed/rdf/",
+    )
+    return Response(body=xml, status=200, content_type="application/rdf+xml; charset=utf-8")
+
+@router.regex(r"^/comments/feed/?$")
+def comments_feed_route(request: Request) -> Response:
+    from cms.feeds import generate_comments_rss
+    rows = QuerySet(Comment).filter(comment_approved="1").order_by("-comment_date").limit(20).all()
+    post_map = {p.id: p for p in QuerySet(Post).filter(status="published").all()}
+    base = _base_url(request)
+    xml = generate_comments_rss(
+        rows,
+        title=f"Comments for {Setting.get_value('site_name', 'PyServer')}",
+        link=f"{base}/",
+        description="Latest comments",
+        feed_url=f"{base}/comments/feed/",
+        post_map=post_map,
+    )
+    return Response(body=xml, status=200, content_type="application/rss+xml; charset=utf-8")
+
+@router.get("/category/<slug>/feed")
+def category_feed_route(request: Request, slug: str) -> Response:
+    from cms.feeds import generate_rss
+    from cms.taxonomy.service import get_objects_in_term
+    posts, _total, term = get_objects_in_term("category", slug, status="published", per_page=20)
+    if term is None:
+        return Response.not_found()
+    base = _base_url(request)
+    xml = generate_rss(
+        posts,
+        title=f"{term['name']} · {Setting.get_value('site_name', 'PyServer')}",
+        link=f"{base}/category/{slug}",
+        description=term["description"],
+        feed_url=f"{base}/category/{slug}/feed",
+        full_text=True,
+    )
+    return Response(body=xml, status=200, content_type="application/rss+xml; charset=utf-8")
+
+@router.get("/posts/<slug>/feed")
+def post_comments_feed_route(request: Request, slug: str) -> Response:
+    from cms.feeds import generate_comments_rss
+    try:
+        post = get_post_by_slug(slug)
+    except NotFoundError:
+        return Response.not_found()
+    if not post.is_published:
+        return Response.not_found()
+    rows = QuerySet(Comment).filter(comment_post_id=post.id, comment_approved="1").order_by("-comment_date").limit(20).all()
+    base = _base_url(request)
+    xml = generate_comments_rss(
+        rows,
+        title=f"Comments on: {post.title}",
+        link=f"{base}/posts/{post.slug}",
+        description="",
+        feed_url=f"{base}/posts/{post.slug}/feed",
+        post_map={post.id: post},
+    )
+    return Response(body=xml, status=200, content_type="application/rss+xml; charset=utf-8")
+
+@router.get("/wp-sitemap.xml")
+def sitemap_index_route(request: Request) -> Response:
+    from cms.sitemaps import generate_sitemap_index, is_blog_public
+    if not is_blog_public():
+        return Response.not_found()
+    return Response(body=generate_sitemap_index(_base_url(request)), status=200, content_type="application/xml; charset=utf-8")
+
+@router.regex(r"^/wp-sitemap-(posts|pages|category|post_tag|users)-(\d+)\.xml$")
+def sitemap_sub_route(request: Request, kind: str, page_str: str) -> Response:
+    from cms.sitemaps import generate_sub_sitemap, is_blog_public
+    if not is_blog_public():
+        return Response.not_found()
+    xml = generate_sub_sitemap(kind, int(page_str), _base_url(request))
+    if xml is None:
+        return Response.not_found()
+    return Response(body=xml, status=200, content_type="application/xml; charset=utf-8")
+
+@router.get("/robots.txt")
+def robots_txt_route(request: Request) -> Response:
+    from cms.sitemaps import generate_robots_txt
+    return Response.text(generate_robots_txt(_base_url(request)), status=200)
+
+@router.get("/author/<nicename>")
+def author_archive_route(request: Request, nicename: str) -> Response:
+    u = QuerySet(User).filter(user_nicename=nicename).first() or QuerySet(User).filter(user_login=nicename).first()
+    if u is None:
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
+    try:
+        page_num = max(1, int(request.query_string.get("page", "1")))
+    except ValueError:
+        page_num = 1
+    posts, total = list_posts(status="published", author_id=u.id, page=page_num, per_page=10)
+    pages = (total + 9) // 10 if total else 0
+    return Response.html(theme_render("archive", request, {
+        "posts": posts, "total_posts": total,
+        "archive_title": f"Author: {u.display_name or u.name}",
+        "archive_description": u.bio or "",
+        "archive_url": f"/author/{nicename}",
+        "current_page": page_num, "per_page": 10, "total_pages": pages,
+        "prev_page": page_num - 1 if page_num > 1 else None,
+        "next_page": page_num + 1 if page_num < pages else None,
+    }))
+
+@router.get("/author/<nicename>/page/<pageno>")
+def author_archive_paged_route(request: Request, nicename: str, pageno: str) -> Response:
+    request.query_string["page"] = pageno
+    return author_archive_route(request, nicename)
+
+@router.regex(r"^/(\d{4})(?:/(\d{2})(?:/(\d{2}))?)?/?$")
+def date_archive_route(request: Request, year: str, month: str | None = None, day: str | None = None) -> Response:
+    publish_due_scheduled_posts()
+    prefix = f"{year}-{month}-{day}" if day else (f"{year}-{month}" if month else f"{year}-")
+    all_pub = QuerySet(Post).filter(content_type="post", status="published").order_by("-created_at").all()
+    matched = [p for p in all_pub if (p.published_at or p.created_at or "").startswith(prefix)]
+    label = f"{year}-{month}-{day}" if day else (f"{year}-{month}" if month else year)
+    return Response.html(theme_render("archive", request, {
+        "posts": matched, "total_posts": len(matched),
+        "archive_title": f"Archive: {label}",
+        "archive_description": "",
+        "archive_url": request.path,
+        "current_page": 1, "per_page": max(1, len(matched)), "total_pages": 1,
+        "prev_page": None, "next_page": None,
+    }))
+
+def _rewrite_fallback(request: Request) -> Response | None:
+    if request.method != "GET":
+        return None
+    from cms.routing.rewrites import match_rewrite_rule, resolve_permalink_post
+    custom = match_rewrite_rule(request.path)
+    if custom is not None:
+        handler, match = custom
+        return handler(request, match)
+    post, redirect_url = resolve_permalink_post(request.path)
+    if redirect_url:
+        return Response.redirect(redirect_url, permanent=True)
+    if post is not None:
+        return single_post(request, post.slug)
+    return None
+
+router.set_fallback(_rewrite_fallback)
 
 @router.get("/content/<post_type>/<slug>")
 def custom_type_view(request: Request, post_type: str, slug: str) -> Response:

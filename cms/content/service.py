@@ -218,8 +218,13 @@ def update_post(
 
     # Preserve live URLs on published posts unless slug is explicitly changed;
     # drafts may still refresh their slug when title changes.
+    old_slug = post.slug
     if slug is not None:
-        post.slug = _resolve_slug(title or post.title, slug, exclude_id=post.id)
+        new_slug = _resolve_slug(title or post.title, slug, exclude_id=post.id)
+        if was_published and new_slug != old_slug:
+            from cms.routing.rewrites import record_old_slug
+            record_old_slug(post.id, old_slug)
+        post.slug = new_slug
     elif title is not None and not was_published:
         post.slug = _resolve_slug(title, None, exclude_id=post.id)
 

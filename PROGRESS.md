@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 21/21 Suites Passing)
+## Test Suite Status (All Green — 22/22 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -28,6 +28,17 @@
 | **Phase 1.6 User Polish Smoke** | **`python tests/smoke_phase1_user_polish.py`** | **PASS (`0`)** |
 | **Phase 2.1 Comments & Moderation Smoke** | **`python tests/smoke_phase2_comments.py`** | **PASS (`0`)** |
 | **Phase 2.2 Media Pipeline Smoke** | **`python tests/smoke_phase2_media.py`** | **PASS (`0`)** |
+| **Phase 2.3 Rewrites, Feeds, Sitemaps & SEO Smoke** | **`python tests/smoke_phase2_discovery.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 2.3 — Rewrite API, Permalinks, Feeds, XML Sitemaps, `robots.txt`, Archives & SEO)
+
+- [x] Rewrite API & Permalinks (`cms/routing/rewrites.py`, `cms/routing/__init__.py`, `core/router.py`): configurable `permalink_structure` (`plain`, `postname`, `slug`, `day`, `month`, `numeric`, `category`, custom), `add_rewrite_rule()`, `router.regex()` & `router.set_fallback()`, `?p=<id>` shortlink redirect, and automatic `_wp_old_slug` recording + `301` redirect on published post slug rename (`cms/content/service.py`, `app.py`) — smoke tested
+- [x] Pure-stdlib XML Syndication Feeds (`cms/feeds.py`, `app.py`): `/feed/` (RSS 2.0, honoring `posts_per_rss` & `rss_use_excerpt`), `/feed/atom/` (Atom 1.0), `/feed/rdf/` (RDF 1.0), `/comments/feed/`, `/category/<slug>/feed`, and `/posts/<slug>/feed` — smoke tested
+- [x] Native XML Sitemaps & `robots.txt` (`cms/sitemaps.py`, `app.py`): `/wp-sitemap.xml` index + auto-paginated `/wp-sitemap-<kind>-<page>.xml` (2000 URLs/file) for `posts`, `pages`, `category`, `post_tag`, `users`, dynamic `/robots.txt`, and `blog_public=0` suppression (`404` sitemap, `Disallow: /`, `noindex, nofollow`) — smoke tested
+- [x] Author & Date Archives + Pretty Pagination (`app.py`): `/author/<nicename>`, `/author/<nicename>/page/<n>`, `/<YYYY>/`, `/<YYYY>/<MM>/`, `/<YYYY>/<MM>/<DD>`, `/posts/page/<n>`, `/category/<slug>/page/<n>`, `/tag/<slug>/page/<n>` — smoke tested
+- [x] SEO / OpenGraph / Discovery `<head>` helper (`cms/seo.py`, injected automatically in `app.py::theme_render()` and rendered in `themes/{default,minimal}/index.html`): `rel="canonical"`, `rel="shortlink"`, `og:*`, `twitter:*`, `robots`, and RSS/Atom discovery `<link rel="alternate">` — smoke tested
 
 ---
 
@@ -185,7 +196,7 @@
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
 6. [x] **Comments System** — completed in Phase 2.1 (trackbacks/pingbacks remain optional P4)
 7. [x] **Media Pipeline** — completed in Phase 2.2 (install optional `Pillow` to activate server-side resize/crop/rotate/WebP thumbnails; AVIF/chunked upload optional later)
-8. [ ] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** (custom permalink structures, canonical & `_wp_old_slug` redirects, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `robots.txt`, author/date archives, OpenGraph)
+8. [x] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** — completed in Phase 2.3 (Settings → Permalinks/Reading UI coming in Phase 2.4)
 9. [ ] **All 7 Settings Screens + Settings API + Enqueue API** (General, Writing, Reading, Discussion, Media, Permalinks, Privacy; `options` autoload request cache; `wp_enqueue_script`/`style` registry)
 10. [ ] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key & `bcrypt` (`$wp$2y$`) WP 6.8+ import compatibility**
 
