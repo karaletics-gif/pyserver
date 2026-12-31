@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 27/27 Suites Passing)
+## Test Suite Status (All Green — 28/28 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -34,6 +34,16 @@
 | **Phase 3.1 Plugin System Smoke** | **`python tests/smoke_phase3_plugins.py`** | **PASS (`0`)** |
 | **Phase 3.2 REST v2 & Discovery Smoke** | **`python tests/smoke_phase3_rest_v2.py`** | **PASS (`0`)** |
 | **Phase 3.3 Tools, Site Health, WXR & GDPR Smoke** | **`python tests/smoke_phase3_tools.py`** | **PASS (`0`)** |
+| **Phase 3.4 Cache, Transients, ETag/Gzip & Search Smoke** | **`python tests/smoke_phase3_cache_search.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.4 — Object Cache, Transients, HTTP `ETag`/`304`/Gzip & FTS5 Search)
+
+- [x] Object Cache API & drop-in hook (`blocks/cache.py`): thread-safe LRU/TTL `MemoryCacheBackend` (`wp_cache_get/set/add/replace/delete/flush/stats`) + automatic `dropins/object-cache.py` loader (`get_backend()` contract for Redis/external adapters) wired in `app.py` — smoke tested
+- [x] Transients API & cron GC (`blocks/cache.py`, `blocks/cron.py`): `set_transient`, `get_transient`, `delete_transient`, and `purge_expired_transients` persisted in `py_options` (`autoload="no"`) mirrored in object cache group `"transient"`, plus daily `cron.purge_transients` scheduled in `ensure_default_events()` — smoke tested
+- [x] HTTP Caching & Gzip compression (`blocks/middleware.py`, `core/config.py`): weak `ETag` generation & `If-None-Match` → `304 Not Modified` (skipping `Set-Cookie` / `no-store` / authenticated responses) and `ENABLE_GZIP`-controlled gzip compression (`Accept-Encoding: gzip`, `Vary: Accept-Encoding`, ≥512B compressible payloads) — smoke tested
+- [x] Upgraded Search (`cms/search.py`, `app.py`, `modules/api/routes.py`, `themes/{default,minimal}/search.html`): SQLite FTS5 (`py_posts_fts` with `bm25` weighting + `AFTER INSERT/UPDATE/DELETE` triggers + safe query token sanitizer) with automatic escaped-`LIKE` fallback, searches both published posts & pages, links pages to `/pages/<slug>`, adds `type`/`subtype`/`page`/`per_page`/`engine` on `/api/search`, and surfaces `cache_backend`/`fts5_available` in Site Health Debug Info — smoke tested
 
 ---
 
@@ -253,7 +263,7 @@
 11. [x] **Plugin System** — completed in Phase 3.1 (`blocks/plugin_loader.py`, `mu-plugins/`, `dropins/`, Recovery Mode, ZIP installer, Plugin Editor, `DISALLOW_FILE_MODS`, `/api/plugins`)
 12. [x] **Complete `/wp-json/wp/v2/*` REST API** — completed in Phase 3.2 (block/FSE/oEmbed/Site Health/Abilities endpoints follow in later phases)
 13. [x] **Tools, Site Health, WXR XML Import/Export & GDPR** — completed in Phase 3.3 (Site Health UI + `/wp-site-health/v1/tests`, WXR 1.2 export/import w/ XXE guard, GDPR export/erase w/ hooks, upgraded Tools hub; optional `user_request` email confirmation workflow, RSS/CSV importer, and attachment download during WXR import remain optional enhancements)
-14. [ ] **Transients, Object Cache (Redis drop-in), ETag/304/Gzip, FTS5/FULLTEXT Search**
+14. [x] **Transients, Object Cache (Redis drop-in hook), ETag/304/Gzip, FTS5 Search** — completed in Phase 3.4 (optional `advanced-cache.py` full-page cache & MySQL `FULLTEXT` remain future enhancements)
 15. [ ] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview**
 16. [ ] **CLI (`pywp`), Updater/Rollback, i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, Accessibility Audit**
 

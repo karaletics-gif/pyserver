@@ -549,23 +549,30 @@ def register_api_routes(router: Router, loader=None, plugin_loader=None) -> None
         if len(q) < 2:
             return _json_err("Query must be at least 2 characters.", "INVALID_PARAM")
 
-        from database.orm import QuerySet, get_connection
-        from cms.content.models import Post
+        from cms.search import search_content
+        ctype = (
+            request.query_string.get("subtype")
+            or request.query_string.get("type")
+            or "all"
+        ).strip().lower()
+        try:
+            page = max(1, int(request.query_string.get("page", 1)))
+        except ValueError:
+            page = 1
+        try:
+            per_page = max(1, min(100, int(request.query_string.get("per_page", 20))))
+        except ValueError:
+            per_page = 20
 
-        pattern = f"%{_escape_like(q)}%"
-        rows = get_connection().execute(
-            f'SELECT * FROM "{Post._table}" '
-            "WHERE content_type = 'post' AND status = 'published' "
-            "AND (title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!') "
-            "ORDER BY published_at DESC LIMIT 20",
-            (pattern, pattern),
-        ).fetchall()
-        combined = [Post._from_row(r) for r in rows]
-
+        res = search_content(q, content_type=ctype, limit=per_page, offset=(page - 1) * per_page)
         return Response.json({
-            "query":   q,
-            "total":   len(combined),
-            "data":    [_post_to_dict(p) for p in combined],
+            "query":    q,
+            "type":     ctype,
+            "engine":   res["engine"],
+            "page":     page,
+            "per_page": per_page,
+            "total":    res["total"],
+            "data":     [_post_to_dict(p) for p in res["results"]],
         })
 
     # ── Taxonomies & Terms ────────────────────────────────────────────────────

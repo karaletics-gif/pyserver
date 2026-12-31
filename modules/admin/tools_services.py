@@ -121,6 +121,8 @@ def run_site_health(loader=None, plugin_loader=None) -> dict:
         "critical": sum(1 for t in tests if t["status"] == "critical"),
     }
     score = "critical" if counts["critical"] else ("should_be_improved" if counts["recommended"] else "good")
+    from blocks.cache import wp_cache_stats
+    from cms.search import fts_available
     debug_info = {
         "python": sys.version,
         "database_dialect": dialect,
@@ -132,6 +134,8 @@ def run_site_health(loader=None, plugin_loader=None) -> dict:
         "pages_count": QuerySet(Post).filter(content_type="page").count(),
         "users_count": QuerySet(User).count(),
         "comments_count": QuerySet(Comment).count(),
+        "cache_backend": wp_cache_stats().get("backend", "memory"),
+        "fts5_available": fts_available(),
         "pillow_available": pil,
         "bcrypt_available": importlib.util.find_spec("bcrypt") is not None,
     }

@@ -233,21 +233,17 @@ def post_list(request: Request) -> Response:
 
 @router.get("/search")
 def search(request: Request) -> Response:
+    from cms.search import search_content
     q = request.query_string.get("q", "").strip()
-    results, total = [], 0
-    if len(q) >= 2:
-        escaped = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
-        pattern = f"%{escaped}%"
-        rows = get_connection().execute(
-            f'SELECT * FROM "{Post._table}" '
-            "WHERE content_type = 'post' AND status = 'published' "
-            "AND (title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!') "
-            "ORDER BY created_at DESC LIMIT 20",
-            (pattern, pattern),
-        ).fetchall()
-        results = [Post._from_row(r) for r in rows]
-        total = len(results)
-    html = theme_render("search", request, {"query": q, "results": results, "total": total})
+    ctype = request.query_string.get("type", "all").strip().lower()
+    res = search_content(q, content_type=ctype, limit=20)
+    html = theme_render("search", request, {
+        "query": q,
+        "search_type": ctype,
+        "search_engine": res["engine"],
+        "results": res["results"],
+        "total": res["total"],
+    })
     return Response.html(html)
 
 # ── Post editor routes (before parametric slug!) ──────────────────────────────
@@ -1215,6 +1211,8 @@ from blocks.plugin_loader import PluginLoader
 PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "plugins")
 MU_PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "mu-plugins")
 DROPINS_DIR = os.path.join(os.path.dirname(__file__), "dropins")
+from blocks.cache import load_object_cache_dropin
+load_object_cache_dropin(DROPINS_DIR)
 plugin_loader = PluginLoader(PLUGINS_DIR, hooks=hooks, mu_dir=MU_PLUGINS_DIR, dropins_dir=DROPINS_DIR)
 plugin_loader.load_all()
 

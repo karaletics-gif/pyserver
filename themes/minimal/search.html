@@ -24,7 +24,7 @@
     <p><?= len(results) ?> result(s) for “<?= query ?>”.</p>
     <?py if results: ?>
       <?py for result in results: ?>
-        <article><h2><a href="/posts/<?= result.slug ?>"><?= result.title ?></a></h2><p><?= result.display_excerpt ?></p></article>
+        <article><h2><a href="<?= ('/pages/' if result.content_type == 'page' else '/posts/') + result.slug ?>"><?= result.title ?></a><?py if result.content_type == 'page': ?> <small style="font-size:0.75em;opacity:0.7">(Page)</small><?py end ?></h2><p><?= result.display_excerpt ?></p></article>
       <?py end ?>
     <?py else: ?>
       <p>No results found.</p>

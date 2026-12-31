@@ -252,8 +252,16 @@ def _job_purge_trash() -> None:
         log.info(f"cron purged {purged} trashed item(s) older than {_TRASH_RETENTION_DAYS} days")
 
 
+def _job_purge_transients() -> None:
+    from blocks.cache import purge_expired_transients
+    purged = purge_expired_transients()
+    if purged:
+        log.info(f"cron purged {purged} expired transient(s)")
+
+
 hooks.add_hook("cron.publish_scheduled", _job_publish_scheduled)
 hooks.add_hook("cron.purge_trash", _job_purge_trash)
+hooks.add_hook("cron.purge_transients", _job_purge_transients)
 
 
 def ensure_default_events() -> None:
@@ -263,6 +271,8 @@ def ensure_default_events() -> None:
         schedule_event(now_ts + 60, "minutely", "cron.publish_scheduled")
     if next_scheduled("cron.purge_trash") is None:
         schedule_event(now_ts + 86400, "daily", "cron.purge_trash")
+    if next_scheduled("cron.purge_transients") is None:
+        schedule_event(now_ts + 86400, "daily", "cron.purge_transients")
 
 
 def is_cron_disabled() -> bool:
