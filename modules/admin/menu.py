@@ -116,6 +116,7 @@ def _builtin_items() -> list[dict]:
             submenu_item("Media", admin_url("options-media"), "media"),
             submenu_item("Permalinks", admin_url("options-permalink"), "permalink"),
             submenu_item("Privacy", admin_url("options-privacy"), "privacy"),
+            submenu_item("Connectors", admin_url("options-connectors"), "connectors"),
         ], capability="manage_options"),
     ]
     for slug, config in get_post_types().items():

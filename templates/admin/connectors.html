@@ -1,0 +1,27 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Connectors<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Connectors</h1>
+<p class="muted">Store encrypted API keys for AI &amp; external service providers. Keys are encrypted at rest using <code>SECRET_KEY</code> and masked here.</p>
+<?py if locals().get("error"): ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<?py if locals().get("ok_msg"): ?><div class="notice notice-success"><p><?= ok_msg ?></p></div><?py end ?>
+
+<?py for c in connectors: ?>
+<section class="card">
+  <h2><?= c['label'] ?> <span class="status-pill<?py if c['enabled']: ?> status-published<?py end ?>"><?= 'Enabled' if c['enabled'] else ('Configured' if c['configured'] else 'Not configured') ?></span></h2>
+  <div class="inside">
+    <form method="POST" action="/py-admin/options-connectors.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="provider" value="<?= c['provider'] ?>">
+      <div class="form-field"><label>API Key <?py if c['masked_key']: ?><span class="muted">(stored: <?= c['masked_key'] ?>)</span><?py end ?></label>
+        <input type="password" name="api_key" placeholder="Leave blank to keep existing key"></div>
+      <div class="form-field"><label>Model</label><input type="text" name="model" value="<?= c['model'] ?>"></div>
+      <div class="form-field"><label>Base URL</label><input type="text" name="base_url" value="<?= c['base_url'] ?>"></div>
+      <div class="form-field"><label><input type="checkbox" name="enabled" value="1"<?py if c['enabled'] or not c['configured']: ?> checked<?py end ?>> Enable connector</label></div>
+      <button class="button button-primary" name="action" value="save" type="submit">Save <?= c['label'] ?></button>
+      <?py if c['configured']: ?><button class="button-link-delete" name="action" value="delete" type="submit" style="margin-left:12px">Remove</button><?py end ?>
+    </form>
+  </div>
+</section>
+<?py end ?>
+<?py endblock ?>

@@ -1032,6 +1032,9 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
     from modules.admin.settings import register_settings_routes
     register_settings_routes(router, page, flash_redirect)
 
+    from modules.admin.connectors import register_connectors_routes
+    register_connectors_routes(router, page, flash_redirect)
+
     @router.any(url("options-general"))
     @require_capability("manage_options")
     def settings_page(request: Request) -> Response:

@@ -49,7 +49,7 @@
 | 16 | i18n, l10n & Accessibility | ✅ Core Done | `blocks/i18n.py` (`__()`, `_e()`, `_n()`, `_x()`, JSON catalogs, `is_rtl()`, `zoneinfo` formatting), RTL admin layout CSS, skip-to-content links, ARIA landmarks, `aria-live="polite"`, `:focus-visible`, and `prefers-reduced-motion` implemented (Phase 3.6, smoke tested). Optional: full UI string wrapping & downloadable language packs. |
 | 17 | Database, Metadata API & Migrations | 🟡 Partial | Dual-dialect ORM exists; missing unified Metadata API, `db_version` upgrade tracker, transactions/rollback API, safe prepared-SQL MySQL adapter, query profiling, backup/restore. |
 | 18 | Multisite (Network) | ❌ Missing | Single-site only; no `py_blogs`/`py_site`/`py_sitemeta`/`py_registration_log`/`py_signups`, subdomain/subdirectory routing, or Super Admin screens. |
-| 19 | AI & WP 7.x APIs | ❌ Missing | No Abilities API, AI Client / Connectors API, HTML API streaming parser, Script Modules / Import Maps, or Entity Fields/Actions API. |
+| 19 | AI & WP 7.x APIs | ✅ Core Done | Abilities API (`/wp-abilities/v1/*` + MCP tool export), AI Client / encrypted Connectors (`Settings → Connectors`), streaming `HTMLTagProcessor`, Script Modules / Import Maps, Interactivity SSR directives, Block Bindings, SVG Icon API, Notes & reactions, Command Palette (`Ctrl+K`), and `/random/` implemented (Phases 4.3–4.4, smoke tested). |
 | 20 | CLI, Updates, Production Server & Legacy | ❌ Missing | Single-threaded stdlib `HTTPServer`; no CLI (`pywp`), core/theme/plugin updater, Link Manager UI, or optional XML-RPC. |
 
 ---
@@ -224,7 +224,7 @@
 | **Settings → Media** | Thumbnail/Medium/Large dimensions + crop toggle, Organize uploads in `YYYY/MM` folders | ✅ Implemented | P1 | `/py-admin/options-media.py` wired to `cms/media/service.py` (Phase 2.4, smoke tested). |
 | **Settings → Permalinks** | Plain, Day & name, Month & name, Numeric, Post name, Custom structure, Category base, Tag base | ✅ Implemented | P1 | `/py-admin/options-permalink.py` with presets & custom pattern wired to `cms/routing/rewrites.py` (Phase 2.4, smoke tested). |
 | **Settings → Privacy** | Choose/create Privacy Policy page + built-in Privacy Policy guide generator | ✅ Implemented | P2 | `/py-admin/options-privacy.py` with page picker & one-click draft creator (Phase 2.4, smoke tested). |
-| **Settings → Connectors** (WP 7.0) | Central provider API key/connector management for AI & external services | ❌ Missing | P3 | `/py-admin/options-connectors.py` (see Domain 19). |
+| **Settings → Connectors** (WP 7.0) | Central provider API key/connector management for AI & external services | ✅ Implemented | P3 | `/py-admin/options-connectors.py` + encrypted `py_options._connectors` store + `/api/connectors` (Phase 4.4, smoke tested). |
 | **Settings API** (Developer) | `register_setting()`, `add_settings_section()`, `add_settings_field()`, automatic rendering/CSRF/sanitization | ✅ Implemented | P2 | `modules/admin/settings.py` declarative registry + `settings.saved` hook (Phase 2.4, smoke tested). |
 | **Dashboard Widgets API** | `wp_add_dashboard_widget()`, Welcome panel, collapsible/reorderable per-user layout, Site Health Status widget | 🟡 Partial | P2 | Dashboard cards are currently hardcoded in `templates/admin/index.html`. |
 | **Updates Center** | `/py-admin/update-core.py` (core/theme/plugin/translation updates, check now, auto-update toggles) | ❌ Missing | P2 | Ties into Domain 20 Updater. |
@@ -280,7 +280,7 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | `/oembed/1.0/embed` & `/oembed/1.0/proxy` | ❌ Missing | P2 | oEmbed provider & proxy. |
 | `/wp-site-health/v1/*` | ✅ Implemented (`tests`) | P2 | `GET /wp-json/wp-site-health/v1/tests` & `/api/site-health` (`manage_options`, Phase 3.3, smoke tested). |
 | `/wp-block-editor/v1/*` | ❌ Missing | P3 | Block editor helper endpoints (URL details, exports, nav fallback). |
-| `/wp-abilities/v1/*` | ❌ Missing | P3 | WP 6.9–7.1 Abilities API discovery & execution. |
+| `/wp-abilities/v1/*` | ✅ Implemented | P3 | `/abilities`, `/abilities/<ns>/<name>`, `/run`, and `/mcp-tools` (Phase 4.4, smoke tested). |
 | REST Auth (Application Passwords, JWT/OAuth hook, CORS preflight `OPTIONS`) | ✅ Implemented | P1 | Application Passwords Basic Auth, `X-Session-Token`, `OPTIONS` preflight & `CORS_ORIGINS` middleware (Phases 1.6 & 3.2, smoke tested). |
 
 ---
@@ -393,8 +393,8 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| **Abilities API** (WP 6.9–7.1) | Standardized registry declaring site capabilities/actions with typed JSON input/output schemas, permission callbacks, PHP/JS/REST discovery (`/wp-abilities/v1/*`), MCP-adapter readiness | ❌ Missing | P3 | Great fit for Python (dataclasses / Pydantic-style validation + hook registry) to expose CMS actions to agents & automation cleanly. |
-| **WP AI Client & Connectors API** (WP 7.0) | Provider-agnostic LLM abstraction (OpenAI, Anthropic, Google, local) + **Settings → Connectors** central key store | ❌ Missing | P3 | Optional plugin/core module with encrypted credential storage. |
+| **Abilities API** (WP 6.9–7.1) | Standardized registry declaring site capabilities/actions with typed JSON input/output schemas, permission callbacks, PHP/JS/REST discovery (`/wp-abilities/v1/*`), MCP-adapter readiness | ✅ Implemented | P3 | `blocks/abilities.py` (5 core abilities, schema validation, fail-closed permissions, MCP export; Phase 4.4, smoke tested). |
+| **WP AI Client & Connectors API** (WP 7.0) | Provider-agnostic LLM abstraction (OpenAI, Anthropic, Google, local) + **Settings → Connectors** central key store | ✅ Core Done | P3 | `blocks/ai_client.py` (HMAC-CTR+MAC `enc1:` secret storage, masked UI/API, pluggable transport & `remote_post()`) + `/py-admin/options-connectors.py` (Phase 4.4, smoke tested). |
 | **HTML API** (WP 6.2–6.7+) | Streaming spec-compliant HTML Tag/HTML Processor (`WP_HTML_Tag_Processor`) for safe markup mutations without brittle regex | ✅ Core Done | P3 | `blocks/html_processor.py` (`HTMLTagProcessor` skipping comments/`<script>`/`<style>`, Phase 4.3, smoke tested). |
 | **Script Modules & Import Maps** (WP 6.5+) | Native ES Module dependency graph & `<script type="importmap">` output | ✅ Implemented | P3 | `blocks/interactivity.py` (`register_script_module`, `render_import_map`, Phase 4.3, smoke tested). |
 | **Core Bundled Default Block Theme** | Full modern block theme (equivalent to Twenty Twenty-Five / WP 7.2 *Ipsum*) | ❌ Missing | P3 | Upgrade/add a modern polished accessible default theme. |

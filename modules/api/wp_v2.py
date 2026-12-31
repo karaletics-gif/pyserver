@@ -666,6 +666,72 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
         except ValueError as exc:
             return _json_err(str(exc), "VALIDATION_ERROR", 400)
 
+    # ── Abilities API (/wp-abilities/v1/*) & Connectors ──────────────────────
+
+    @router.get("/wp-json/wp-abilities/v1/abilities")
+    def api_abilities_list(request: Request) -> Response:
+        from blocks.abilities import ability_registry
+        cat = request.query_string.get("category", "").strip() or None
+        return Response.json({"data": ability_registry.list_public(category=cat)})
+
+    @router.get("/wp-json/wp-abilities/v1/abilities/<ns>/<name>")
+    def api_ability_detail(request: Request, ns: str, name: str) -> Response:
+        from blocks.abilities import ability_registry
+        entry = ability_registry.get(f"{ns}/{name}")
+        if not entry:
+            return _json_err("Ability not found.", "NOT_FOUND", 404)
+        return Response.json({"data": ability_registry.public_dict(entry)})
+
+    @router.post("/wp-json/wp-abilities/v1/abilities/<ns>/<name>/run")
+    def api_ability_run(request: Request, ns: str, name: str) -> Response:
+        from blocks.abilities import AbilityError, execute_ability
+        raw = request.json
+        payload = raw.get("input", raw) if isinstance(raw, dict) else {}
+        try:
+            result = execute_ability(f"{ns}/{name}", payload, user=request.user)
+            return Response.json({"ok": True, "result": result})
+        except AbilityError as exc:
+            return _json_err(str(exc), exc.code, exc.status)
+
+    @router.get("/wp-json/wp-abilities/v1/mcp-tools")
+    def api_mcp_tools(request: Request) -> Response:
+        from blocks.abilities import ability_registry
+        return Response.json({"tools": ability_registry.export_mcp_tools()})
+
+    @router.get("/api/connectors")
+    def api_connectors_list(request: Request) -> Response:
+        from blocks.ai_client import list_connectors
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_options"):
+            return _json_err("Requires manage_options capability.", "FORBIDDEN", 403)
+        return Response.json({"data": list_connectors()})
+
+    @router.route("/api/connectors/<provider>", methods=["POST", "PUT", "PATCH", "DELETE"])
+    def api_connector_mutate(request: Request, provider: str) -> Response:
+        from blocks.ai_client import delete_connector, save_connector
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_options"):
+            return _json_err("Requires manage_options capability.", "FORBIDDEN", 403)
+        if request.method == "DELETE":
+            ok = delete_connector(provider)
+            return Response.json({"deleted": True}) if ok else _json_err("Connector not found.", "NOT_FOUND", 404)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "VALIDATION_ERROR", 400)
+        try:
+            rec = save_connector(
+                provider,
+                api_key=raw.get("api_key"),
+                model=str(raw.get("model") or ""),
+                base_url=str(raw.get("base_url") or ""),
+                enabled=bool(raw.get("enabled", True)),
+            )
+            return Response.json({"data": rec})
+        except ValueError as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
     # ── Batch v1 endpoint ─────────────────────────────────────────────────────
 
     @router.get("/api/site-health")

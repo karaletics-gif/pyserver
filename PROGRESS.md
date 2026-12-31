@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 33/33 Suites Passing)
+## Test Suite Status (All Green — 34/34 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -40,6 +40,14 @@
 | **Phase 4.1 Block Grammar, Registry & Patterns Smoke** | **`python tests/smoke_phase4_blocks.py`** | **PASS (`0`)** |
 | **Phase 4.2 `theme.json`, Global Styles, FSE & Font Library Smoke** | **`python tests/smoke_phase4_fse_fonts.py`** | **PASS (`0`)** |
 | **Phase 4.3 HTML API, Interactivity, Bindings, Icons, Notes & `/random/` Smoke** | **`python tests/smoke_phase4_modern_apis.py`** | **PASS (`0`)** |
+| **Phase 4.4 Abilities API, MCP Export & AI Connectors Smoke** | **`python tests/smoke_phase4_abilities_ai.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 4.4 — Abilities API `/wp-abilities/v1/*` & AI Client / Connectors)
+
+- [x] Abilities API & MCP Exporter (`blocks/abilities.py`, `modules/api/wp_v2.py`): typed JSON-schema registry with `register_ability()`/`execute_ability()`, fail-closed permission callbacks (defaults to `manage_options`), 5 core abilities (`core/get-site-info`, `core/list-posts`, `core/create-post`, `core/get-site-health`, `core/flush-cache`), `abilities.executed` hook, `/wp-json/wp-abilities/v1/abilities`, `/abilities/<ns>/<name>`, `/abilities/<ns>/<name>/run`, and `/mcp-tools` — smoke tested
+- [x] AI Client & Encrypted Connectors (`blocks/ai_client.py`, `modules/admin/connectors.py`, `templates/admin/connectors.html`, `modules/admin/menu.py`, `modules/api/wp_v2.py`): authenticated HMAC-SHA256 stream-cipher secret storage (`enc1:` keyed by `SECRET_KEY`, `autoload="no"`), masked key output, 4 built-in providers (`openai`, `anthropic`, `google`, `ollama`), pluggable `transport` + `ai.generate_text` hook + SSRF-guarded `remote_post()`, **Settings → Connectors** (`/py-admin/options-connectors.py`), and `/api/connectors` REST API — smoke tested
 
 ---
 
@@ -326,7 +334,7 @@
 17. [x] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns** — completed in Phase 4.1 (`blocks/registry.py`, 23 core blocks, `core/block` synced patterns w/ cycle guard, `/wp-json/wp/v2/blocks` + `/block-types` + `/block-patterns/*`; visual JS block canvas editor optional later)
 18. [x] **`theme.json`, Global Styles (w/ revisions & form styling), Site Editor/FSE, Font Library** — completed in Phase 4.2 (`blocks/global_styles.py`, `/py-admin/site-editor.py`, `/wp-json/wp/v2/{templates,template-parts,global-styles,font-families}`)
 19. [x] **HTML API Streaming Processor, Interactivity API, Block Bindings, Script Modules, Command Palette, SVG Icon API, Notes, `/random/`** — completed in Phase 4.3 (optional DataViews/DataForm visual overhaul remains future polish)
-20. [ ] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)**
+20. [x] **Abilities API (`/wp-abilities/v1/*`) & AI Client / Connectors (`Settings → Connectors`)** — completed in Phase 4.4 (all of Phase 4 complete!)
 
 ### Phase 5 — Optional Network & Legacy
 21. [ ] **Multisite Network** (`py_blogs`, `py_site`, `py_sitemeta`, `py_registration_log`, `py_signups`, Super Admin, domain mapping)
