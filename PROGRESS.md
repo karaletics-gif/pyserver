@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 16/16 Suites Passing)
+## Test Suite Status (All Green — 17/17 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -23,6 +23,18 @@
 | **Phase 1.1 Roles & Users Smoke** | **`python tests/smoke_phase1_roles_users.py`** | **PASS (`0`)** |
 | **Phase 1.2 Taxonomies Smoke** | **`python tests/smoke_phase1_taxonomies.py`** | **PASS (`0`)** |
 | **Phase 1.3 Lifecycle Smoke** | **`python tests/smoke_phase1_lifecycle.py`** | **PASS (`0`)** |
+| **Phase 1.4 Content Pipeline Smoke** | **`python tests/smoke_phase1_content_pipeline.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.4 — Rich Content & Sanitization Pipeline)
+
+- [x] KSES-equivalent pure-Python HTML allowlist sanitizer (`cookie/sanitizer.py`): `DEFAULT_POST_TAGS` & stricter `COMMENT_TAGS` profiles, drops dangerous tags and inner content (`script`, `style`, `iframe`, `svg`, `math`, `form`, etc.), unwraps harmless unknown tags, strips `on*` handlers/comments, validates URL protocols against obfuscation (`java\tscript:`, entities, `//evil`), enforces `rel="noopener noreferrer"` on `target="_blank"`, `kses.allowed_tags` filter, `strip_all_tags()`, and `sanitize_for_user()` respecting `unfiltered_html` — smoke tested
+- [x] WordPress-compatible Shortcode API (`cookie/shortcodes.py`): `ShortcodeRegistry`, `add_shortcode()`, `remove_shortcode()`, `has_shortcode()`, `do_shortcode()`, `strip_shortcodes()`, attribute parsing (double/single/unquoted/flags), escaped `[[tag]]`, recursive nesting, `<pre>`/`<code>` protection, and built-in `[note]`, `[quote]`, `[button]` (URL-validated), `[caption]`, `[gallery]`, `[posts_list]` — smoke tested
+- [x] Content formatting pipeline (`cookie/formatting.py`): `wpautop()` (preserving `<pre>` & block elements), `shortcode_unautop()` (backreference-matched), `render_content()` (`the_content.pre` → `wpautop` → `shortcode_unautop` → render-time KSES for non-`unfiltered_html` authors → `do_shortcode` → `the_content`), and `render_excerpt()` stripping tags & shortcodes — smoke tested
+- [x] Wired `sanitize_for_user()` on save across `app.py` (`/posts/new`, `/posts/<slug>/edit`, `/posts/<slug>/autosave`), `modules/admin/routes.py` (`post_new`, `post_edit`), and `modules/api/routes.py` (posts, pages, autosaves); added `body_rendered` to full post/page API responses — smoke tested
+- [x] Updated `Post.rendered_body` & `Post.display_excerpt` (`cms/content/models.py`) and rendered safe formatted HTML in both `themes/default/index.html` and `themes/minimal/index.html` with styles for `.entry-content`, `.py-note`, `.py-btn`, `.py-gallery`, `.wp-caption`, `blockquote`, `pre`, `code` — smoke tested
+- [x] Added capability-gated live preview endpoint `POST /content/preview` (`app.py`) and zero-dependency formatting toolbar (B, I, H2, Quote, Code, Link, List, `[note]`, `[button]`, Preview toggle) in `themes/default/editor.html`, `themes/minimal/editor.html`, and `templates/admin/post_edit.html` — smoke tested
 
 ---
 
@@ -121,9 +133,9 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1.4+: Remaining Core Single-Site CMS Parity
+### Next Batch — Phase 1.5+: Remaining Core Single-Site CMS Parity
 1. [x] **Content Lifecycle** — completed in Phase 1.3 (background cron 30-day trash auto-purge, month/year filter, author/date picker in theme editor, revision limit cap, Notes & `/random/` remain in later phases)
-2. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
+2. [x] **Rich Content & Sanitization Pipeline** — completed in Phase 1.4 (Block Editor/FSE/oEmbed/readability helpers remain in later phases)
 3. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
 4. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
 

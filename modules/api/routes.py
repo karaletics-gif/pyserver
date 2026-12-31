@@ -90,11 +90,13 @@ def _post_to_dict(post) -> dict:
 
 
 def _post_to_dict_full(post) -> dict:
+    from cookie.formatting import render_content
     d = _post_to_dict(post)
     d.update({
-        "body":       post.body,
-        "meta_title": post.meta_title,
-        "meta_desc":  post.meta_desc,
+        "body":          post.body,
+        "body_rendered": render_content(post.body or "", post=post),
+        "meta_title":    post.meta_title,
+        "meta_desc":     post.meta_desc,
     })
     return d
 
@@ -258,11 +260,12 @@ def register_api_routes(router: Router, loader=None) -> None:
             raw = request.json
             if not isinstance(raw, dict):
                 return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            from cookie.sanitizer import sanitize_for_user
             snap = save_autosave(
                 post.id, request.user.id,
                 raw.get("title", post.title) if isinstance(raw.get("title"), str) else post.title,
-                raw.get("body", post.body) if isinstance(raw.get("body"), str) else post.body,
-                raw.get("excerpt", post.excerpt or "") if isinstance(raw.get("excerpt"), str) else "",
+                sanitize_for_user(raw.get("body", post.body) if isinstance(raw.get("body"), str) else post.body, request.user),
+                sanitize_for_user(raw.get("excerpt", post.excerpt or "") if isinstance(raw.get("excerpt"), str) else "", request.user),
             )
             return Response.json({"data": {"title": snap.title, "body": snap.body, "saved_at": snap.updated_at}}, status=201)
         snap = get_latest_autosave(post.id, request.user.id)
@@ -290,8 +293,10 @@ def register_api_routes(router: Router, loader=None) -> None:
             if st in ("published", "private", "future") and not can(request.user, "publish_pages"):
                 st = "draft"
             try:
+                from cookie.sanitizer import sanitize_for_user
                 pg = create_page(
-                    title, raw.get("body", "") if isinstance(raw.get("body", ""), str) else "",
+                    title,
+                    sanitize_for_user(raw.get("body", "") if isinstance(raw.get("body", ""), str) else "", request.user),
                     request.user.id,
                     slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
                     status=st,
@@ -341,10 +346,11 @@ def register_api_routes(router: Router, loader=None) -> None:
         if new_st is not None and new_st != pg.status and not can(request.user, "publish_post", pg):
             return _json_err("Requires publish_pages capability.", "FORBIDDEN", 403)
         try:
+            from cookie.sanitizer import sanitize_for_user
             pg = update_page(
                 pg.id, changed_by=request.user.id,
                 title=raw.get("title") if isinstance(raw.get("title"), str) else None,
-                body=raw.get("body") if isinstance(raw.get("body"), str) else None,
+                body=sanitize_for_user(raw["body"], request.user) if isinstance(raw.get("body"), str) else None,
                 slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
                 status=new_st,
                 post_password=raw.get("post_password") if isinstance(raw.get("post_password"), str) else None,
@@ -405,12 +411,13 @@ def register_api_routes(router: Router, loader=None) -> None:
             status = "draft"
 
         try:
+            from cookie.sanitizer import sanitize_for_user
             post = create_post(
                 title      = title,
-                body       = text,
+                body       = sanitize_for_user(text, request.user),
                 author_id  = request.user.id,
                 slug       = body.get("slug") or None,
-                excerpt    = body.get("excerpt", "") if isinstance(body.get("excerpt", ""), str) else "",
+                excerpt    = sanitize_for_user(body.get("excerpt", "") if isinstance(body.get("excerpt", ""), str) else "", request.user),
                 status     = status,
                 meta_title = body.get("meta_title", "") if isinstance(body.get("meta_title", ""), str) else "",
                 meta_desc  = body.get("meta_desc",  "") if isinstance(body.get("meta_desc",  ""), str) else "",
@@ -461,13 +468,14 @@ def register_api_routes(router: Router, loader=None) -> None:
             title_arg = body.get("title")
             body_arg  = body.get("body")
             slug_arg  = body.get("slug")
+            from cookie.sanitizer import sanitize_for_user
             post = update_post(
                 post.id,
                 changed_by  = request.user.id,
                 title       = title_arg if isinstance(title_arg, str) and title_arg.strip() else None,
-                body        = body_arg  if isinstance(body_arg,  str) and body_arg.strip()  else None,
+                body        = sanitize_for_user(body_arg, request.user) if isinstance(body_arg,  str) and body_arg.strip()  else None,
                 slug        = slug_arg  if isinstance(slug_arg,  str) and slug_arg.strip()  else None,
-                excerpt     = body.get("excerpt") if isinstance(body.get("excerpt"), str) else None,
+                excerpt     = sanitize_for_user(body["excerpt"], request.user) if isinstance(body.get("excerpt"), str) else None,
                 meta_title  = body.get("meta_title") if isinstance(body.get("meta_title"), str) else None,
                 meta_desc   = body.get("meta_desc") if isinstance(body.get("meta_desc"), str) else None,
                 status      = new_status,

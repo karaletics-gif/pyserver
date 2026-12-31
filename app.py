@@ -38,6 +38,8 @@ from core.server        import Server
 from core.request       import Request
 from core.response      import Response
 from cookie.hooks         import HookRegistry, hooks
+from cookie.formatting    import render_content
+from cookie.sanitizer     import sanitize_for_user
 from blocks.theme_loader  import ThemeLoader, ThemeError
 from cookie.template_engine import TemplateEngine
 from blocks.flash         import set_flash, inject_flash, clear_flash
@@ -319,9 +321,9 @@ def new_post(request: Request) -> Response:
         else:
             status = "draft"
         post   = create_post(
-            title=title, body=body, author_id=request.user.id,
+            title=title, body=sanitize_for_user(body, request.user), author_id=request.user.id,
             slug          = request.form.get("slug","").strip() or None,
-            excerpt       = request.form.get("excerpt","").strip(),
+            excerpt       = sanitize_for_user(request.form.get("excerpt","").strip(), request.user),
             status        = status,
             meta_title    = request.form.get("meta_title","").strip(),
             meta_desc     = request.form.get("meta_desc","").strip(),
@@ -378,9 +380,9 @@ def edit_post(request: Request, slug: str) -> Response:
         post = update_post(
             post.id, changed_by=request.user.id,
             title         = submitted_title or None,
-            body          = submitted_body or None,
+            body          = sanitize_for_user(submitted_body, request.user) if submitted_body else None,
             slug          = request.form.get("slug", "").strip() or None,
-            excerpt       = request.form.get("excerpt","").strip(),
+            excerpt       = sanitize_for_user(request.form.get("excerpt","").strip(), request.user),
             meta_title    = request.form.get("meta_title","").strip(),
             meta_desc     = request.form.get("meta_desc","").strip(),
             post_password = request.form.get("post_password") if "post_password" in request.form else None,
@@ -452,10 +454,18 @@ def autosave_post_route(request: Request, slug: str) -> Response:
     snap = save_autosave(
         post.id, request.user.id,
         str(raw.get("title", post.title)),
-        str(raw.get("body", post.body)),
-        str(raw.get("excerpt", post.excerpt or "")),
+        sanitize_for_user(str(raw.get("body", post.body)), request.user),
+        sanitize_for_user(str(raw.get("excerpt", post.excerpt or "")), request.user),
     )
     return Response.json({"ok": True, "saved_at": snap.updated_at})
+
+@router.post("/content/preview")
+@require_capability("write_post")
+def preview_content_route(request: Request) -> Response:
+    raw = request.json if isinstance(request.json, dict) else request.form
+    body_text = str(raw.get("body", ""))
+    html = render_content(body_text, allow_unfiltered=can(request.user, "unfiltered_html"))
+    return Response.json({"ok": True, "html": html})
 
 @router.get("/posts/<slug>/revisions")
 @require_capability("write_post")
@@ -523,6 +533,7 @@ def single_post(request: Request, slug: str) -> Response:
         from cms.taxonomy.service import get_object_terms
         html = theme_render("single", request, {
             "post": post,
+            "rendered_body": render_content(post.body, post=post),
             "featured_image_url": get_featured_image_url(post.id),
             "post_categories": get_object_terms(post.id, "category"),
             "post_tags": get_object_terms(post.id, "post_tag"),
@@ -589,7 +600,10 @@ def custom_type_view(request: Request, post_type: str, slug: str) -> Response:
         item = QuerySet(Post).filter(content_type=post_type, slug=slug).first()
     if item is None or (item.status != "published" and not can(request.user, "write_post")):
         return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
-    return Response.html(theme_render("single", request, {"post": item}))
+    return Response.html(theme_render("single", request, {
+        "post": item,
+        "rendered_body": render_content(item.body, post=item),
+    }))
 
 @router.get("/pages/<path:slug_path>")
 def cms_page(request: Request, slug_path: str) -> Response:
@@ -604,6 +618,7 @@ def cms_page(request: Request, slug_path: str) -> Response:
         tpl = custom_tpl if (custom_tpl and loader.active.has_template(custom_tpl)) else "page"
         html = theme_render(tpl, request, {
             "page": page,
+            "rendered_body": render_content(page.body, post=page),
             "featured_image_url": get_featured_image_url(page.id),
         })
         return Response.html(html)

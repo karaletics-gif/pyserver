@@ -16,6 +16,24 @@
         .layout-wrap { display: grid; grid-template-columns: 1fr; gap: 24px }
         .layout-wrap.with-sidebar { grid-template-columns: minmax(0, 1fr) 240px }
         .footer-nav { display: flex; gap: 14px; flex-wrap: wrap }
+        .entry-content blockquote { margin: 16px 0; padding: 8px 16px; border-left: 3px solid #176b58; background: #eaf0ed }
+        .entry-content pre { background: #1e282d; color: #edf2f4; padding: 12px 14px; overflow-x: auto; border-radius: 4px }
+        .entry-content code { background: #e3ebe7; padding: 1px 4px; border-radius: 3px; font-size: .92em }
+        .entry-content pre code { background: transparent; padding: 0 }
+        .py-note { padding: 10px 14px; margin: 14px 0; border-left: 4px solid #176b58; background: #e9f2ef; border-radius: 2px }
+        .py-note-warning { border-color: #b45309; background: #fef3c7 }
+        .py-note-danger { border-color: #b91c1c; background: #fee2e2 }
+        .py-note-tip { border-color: #0369a1; background: #e0f2fe }
+        .py-btn { display: inline-block; padding: 8px 16px; border-radius: 4px; text-decoration: none; font-weight: 600; background: #176b58; color: #fff }
+        .py-btn-secondary { background: #43575f }
+        .py-btn-outline { background: transparent; color: #176b58; border: 1px solid #176b58 }
+        .py-gallery { display: grid; gap: 12px; margin: 16px 0; grid-template-columns: repeat(3, minmax(0, 1fr)) }
+        .py-gallery-cols-1 { grid-template-columns: 1fr }
+        .py-gallery-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+        .py-gallery-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+        .py-gallery img, .wp-caption img { max-width: 100%; height: auto; display: block }
+        .wp-caption { margin: 16px 0 }
+        .wp-caption figcaption { font-size: .88rem; color: #43575f; margin-top: 4px }
     </style>
     <?=! theme_head ?>
 </head>
@@ -42,7 +60,7 @@
             <h1><?= post.title ?></h1>
             <?py if locals().get("featured_image_url"): ?><img src="<?= featured_image_url ?>" alt="<?= post.title ?>" style="max-width:100%;height:auto;margin:12px 0"><?py end ?>
             <p><?= post.display_excerpt ?></p>
-            <div><?= post.body ?></div>
+            <div class="entry-content"><?py _rb = locals().get("rendered_body"); ?><?=! _rb if _rb is not None else post.rendered_body ?></div>
             <?py if locals().get("post_categories") or locals().get("post_tags"): ?>
               <p style="font-size:.9rem;color:#43575f;margin-top:16px">
                 <?py if locals().get("post_categories"): ?>Categories: <?py for i, t in enumerate(post_categories): ?><?py if i: ?>, <?py end ?><a href="<?= t['url'] ?>"><?= t['name'] ?></a><?py end ?><?py end ?>
@@ -55,7 +73,7 @@
         <article>
             <h1><?= page.title ?></h1>
             <?py if locals().get("featured_image_url"): ?><img src="<?= featured_image_url ?>" alt="<?= page.title ?>" style="max-width:100%;height:auto;margin:12px 0"><?py end ?>
-            <div><?= page.body ?></div>
+            <div class="entry-content"><?py _rb = locals().get("rendered_body"); ?><?=! _rb if _rb is not None else page.rendered_body ?></div>
         </article>
     <?py elif locals().get("archive_title"): ?>
         <h1><?= archive_title ?></h1>

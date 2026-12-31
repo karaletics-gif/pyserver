@@ -15,6 +15,7 @@ from urllib.parse import quote, urlencode
 from core import config
 from core.request import Request
 from core.response import Response
+from cookie.sanitizer import sanitize_for_user
 from cms.content.service import (
     NotFoundError, ValidationError, create_page, update_page,
     delete_post as svc_delete_post, trash_post as svc_trash_post,
@@ -396,7 +397,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         try:
             if post_type == "page":
                 created = create_page(
-                    title, form.get("body", "").strip(), request.user.id,
+                    title, sanitize_for_user(form.get("body", "").strip(), request.user), request.user.id,
                     slug=form.get("slug", "").strip() or None,
                     status=final_status,
                     meta_title=form.get("meta_title", "").strip(),
@@ -409,8 +410,8 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 set_page_template(created.id, form.get("page_template", ""))
             else:
                 created = QuerySet(Post).create(
-                    title=title, body=form.get("body", "").strip(),
-                    excerpt=form.get("excerpt", "").strip(),
+                    title=title, body=sanitize_for_user(form.get("body", "").strip(), request.user),
+                    excerpt=sanitize_for_user(form.get("excerpt", "").strip(), request.user),
                     slug=unique_slug(form.get("slug", "").strip() or title, table="posts"),
                     content_type=post_type, author_id=request.user.id,
                     status=final_status,
@@ -477,8 +478,8 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             if post_type == "page":
                 update_page(
                     item.id, changed_by=request.user.id,
-                    title=title, body=form.get("body", "").strip(),
-                    excerpt=form.get("excerpt", "").strip(),
+                    title=title, body=sanitize_for_user(form.get("body", "").strip(), request.user),
+                    excerpt=sanitize_for_user(form.get("excerpt", "").strip(), request.user),
                     slug=explicit_slug, status=new_status,
                     meta_title=form.get("meta_title", "").strip(),
                     meta_desc=form.get("meta_desc", "").strip(),
@@ -490,8 +491,8 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                 set_page_template(item.id, form.get("page_template", ""))
             else:
                 item.title = title
-                item.body = form.get("body", "").strip()
-                item.excerpt = form.get("excerpt", "").strip()
+                item.body = sanitize_for_user(form.get("body", "").strip(), request.user)
+                item.excerpt = sanitize_for_user(form.get("excerpt", "").strip(), request.user)
                 item.meta_title = form.get("meta_title", "").strip()
                 item.meta_desc = form.get("meta_desc", "").strip()
                 item.post_password = form.get("post_password", "")

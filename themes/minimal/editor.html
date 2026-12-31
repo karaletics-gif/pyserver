@@ -8,7 +8,22 @@
 <form method="POST" action="<?py if editing: ?>/posts/<?= post.slug ?>/edit<?py else: ?>/posts/new<?py end ?>">
 <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><label for="title">Title</label><input id="title" name="title" required value="<?py if editing: ?><?= post.title ?><?py else: ?><?= form_title ?><?py end ?>">
 <label for="slug">Slug</label><input id="slug" name="slug" value="<?py if editing: ?><?= post.slug ?><?py end ?>"><label for="excerpt">Excerpt</label><input id="excerpt" name="excerpt" value="<?py if editing: ?><?= post.excerpt ?><?py end ?>">
-<label for="body">Body</label><textarea id="body" name="body" required><?py if editing: ?><?= post.body ?><?py else: ?><?= form_body ?><?py end ?></textarea><label for="meta_title">Meta title</label><input id="meta_title" name="meta_title" value="<?py if editing: ?><?= post.meta_title ?><?py end ?>"><label for="meta_desc">Meta description</label><input id="meta_desc" name="meta_desc" value="<?py if editing: ?><?= post.meta_desc ?><?py end ?>">
+<label for="body">Body</label>
+<div class="py-editor-toolbar" role="toolbar" aria-label="Formatting" style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px">
+  <button type="button" data-wrap="strong" title="Bold"><strong>B</strong></button>
+  <button type="button" data-wrap="em" title="Italic"><em>I</em></button>
+  <button type="button" data-wrap="h2" title="Heading 2">H2</button>
+  <button type="button" data-wrap="blockquote" title="Quote">Quote</button>
+  <button type="button" data-wrap="code" title="Inline code">Code</button>
+  <button type="button" data-insert="link" title="Insert link">Link</button>
+  <button type="button" data-insert="list" title="Bullet list">List</button>
+  <button type="button" data-insert="note" title="Note shortcode">[note]</button>
+  <button type="button" data-insert="button" title="Button shortcode">[button]</button>
+  <button type="button" id="py-preview-toggle" data-csrf="<?= csrf_token ?>">Preview</button>
+</div>
+<textarea id="body" name="body" required><?py if editing: ?><?= post.body ?><?py else: ?><?= form_body ?><?py end ?></textarea>
+<div id="py-preview-pane" hidden style="border:1px solid #b8c9bf;background:#fff;padding:14px;margin:8px 0"></div>
+<script>(function(){var ta=document.getElementById("body"),pv=document.getElementById("py-preview-pane"),btn=document.getElementById("py-preview-toggle");function ins(pre,suf,fb){var s=ta.selectionStart,e=ta.selectionEnd,sel=ta.value.slice(s,e)||fb;ta.value=ta.value.slice(0,s)+pre+sel+suf+ta.value.slice(e);ta.focus();ta.setSelectionRange(s+pre.length,s+pre.length+sel.length);}document.querySelectorAll(".py-editor-toolbar button[data-wrap]").forEach(function(b){b.addEventListener("click",function(){var t=b.dataset.wrap;ins("<"+t+">","</"+t+">","text");});});document.querySelectorAll(".py-editor-toolbar button[data-insert]").forEach(function(b){b.addEventListener("click",function(){var k=b.dataset.insert;if(k==="link")ins('<a href="https://">','</a>',"link text");else if(k==="list")ins("<ul>\n  <li>","</li>\n</ul>","item");else if(k==="note")ins('[note type="info"]',"[/note]","Heads up!");else if(k==="button")ins('[button url="/"]',"[/button]","Read more");});});if(btn){btn.addEventListener("click",function(){if(!pv.hidden){pv.hidden=true;btn.textContent="Preview";return;}fetch("/content/preview",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":btn.dataset.csrf},body:JSON.stringify({body:ta.value})}).then(function(r){return r.json();}).then(function(d){pv.innerHTML=d.html||"";pv.hidden=false;btn.textContent="Hide preview";});});}})();</script><label for="meta_title">Meta title</label><input id="meta_title" name="meta_title" value="<?py if editing: ?><?= post.meta_title ?><?py end ?>"><label for="meta_desc">Meta description</label><input id="meta_desc" name="meta_desc" value="<?py if editing: ?><?= post.meta_desc ?><?py end ?>">
 <input type="hidden" name="tax_present" value="1">
 <?py if locals().get("all_categories"): ?>
 <fieldset style="margin:14px 0;border:1px solid #b8c9bf;padding:10px 14px">

@@ -133,14 +133,16 @@ class Post(Model):
         return self.meta_title or self.title
 
     @property
+    def rendered_body(self) -> str:
+        """Render body through wpautop, KSES (unless unfiltered_html), shortcodes & the_content filter."""
+        from cookie.formatting import render_content
+        return render_content(self.body or "", post=self)
+
+    @property
     def display_excerpt(self) -> str:
-        """Return explicit excerpt, or auto-generate from body (first 200 chars)."""
-        if self.excerpt:
-            return self.excerpt
-        if self.body:
-            text = self.body.replace("\n", " ").strip()
-            return text[:200].rsplit(" ", 1)[0] + "…" if len(text) > 200 else text
-        return ""
+        """Return explicit excerpt or auto-generate plain-text summary (stripped of HTML/shortcodes)."""
+        from cookie.formatting import render_excerpt
+        return render_excerpt(self.excerpt or "", self.body or "", length=200)
 
     # ── Status transitions ────────────────────────────────────────────
 
