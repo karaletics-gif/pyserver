@@ -103,6 +103,42 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
 
     # ── Dashboard ────────────────────────────────────────────────────────────
 
+    @router.any(url("admin-ajax"))
+    def admin_ajax(request: Request) -> Response:
+        from modules.admin.dashboard import dispatch_admin_ajax
+        return dispatch_admin_ajax(request)
+
+    @router.any(url("admin-post"))
+    def admin_post(request: Request) -> Response:
+        from modules.admin.dashboard import dispatch_admin_post
+        return dispatch_admin_post(request)
+
+    @router.post(url("screen-options"))
+    @require_capability("read")
+    def screen_options_save(request: Request) -> Response:
+        from modules.admin.dashboard import list_registered_widget_meta, save_screen_options
+        screen = (request.form.get("screen") or "dashboard").strip().lower()
+        opts: dict = {}
+        if screen == "dashboard":
+            all_ids = [w["id"] for w in list_registered_widget_meta(request.user)]
+            visible = set(request.form_list("visible_widgets"))
+            if "screen_options_present" in request.form:
+                opts["hidden_widgets"] = [wid for wid in all_ids if wid not in visible]
+            collapsed = request.form_list("collapsed_widgets")
+            if collapsed or "collapsed_present" in request.form:
+                opts["collapsed_widgets"] = collapsed
+        else:
+            raw_pp = request.form.get("per_page", "").strip()
+            if raw_pp.isdigit():
+                opts["per_page"] = max(1, min(100, int(raw_pp)))
+        saved = save_screen_options(request.user.id, screen, opts)
+        if request.header("Accept", "").startswith("application/json") or request.form.get("format") == "json":
+            return Response.json({"ok": True, "options": saved})
+        dest = request.form.get("redirect_to", "").strip()
+        if not dest.startswith("/") or dest.startswith("//"):
+            dest = url("index") if screen == "dashboard" else url("edit")
+        return flash_redirect(dest, "Screen options saved.", "ok")
+
     @router.get(ADMIN)
     @require_capability("edit_posts")
     def admin_root(request: Request) -> Response:
@@ -111,22 +147,32 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
     @router.get(url("index"))
     @require_capability("edit_posts")
     def dashboard(request: Request) -> Response:
+        from modules.admin.dashboard import (
+            get_screen_options,
+            list_registered_widget_meta,
+            render_custom_dashboard_widgets,
+        )
         all_posts = QuerySet(Post).filter(content_type="post").order_by("-created_at").all()
         if not can(request.user, "edit_others_posts"):
             posts = [p for p in all_posts if p.author_id == request.user.id]
         else:
             posts = all_posts
+        stats = {
+            "posts": len(posts),
+            "published": sum(1 for p in posts if p.status == "published"),
+            "drafts": sum(1 for p in posts if p.status == "draft"),
+            "pages": QuerySet(Post).filter(content_type="page").count() if can(request.user, "edit_pages") else 0,
+            "users": QuerySet(User).count() if can(request.user, "list_users") else 0,
+            "comments": QuerySet(Comment).count() if can(request.user, "moderate_comments") else 0,
+            "media": QuerySet(Post).filter(content_type="attachment").count() if can(request.user, "upload_files") else 0,
+        }
+        screen_opts = get_screen_options(request.user.id, "dashboard")
+        hidden_widgets = set(screen_opts.get("hidden_widgets") or [])
+        collapsed_widgets = set(screen_opts.get("collapsed_widgets") or [])
+        widget_ctx = {"user": request.user, "stats": stats, "request": request}
         return page(
             request, "index.html", "dashboard",
-            stats={
-                "posts": len(posts),
-                "published": sum(1 for p in posts if p.status == "published"),
-                "drafts": sum(1 for p in posts if p.status == "draft"),
-                "pages": QuerySet(Post).filter(content_type="page").count() if can(request.user, "edit_pages") else 0,
-                "users": QuerySet(User).count() if can(request.user, "list_users") else 0,
-                "comments": QuerySet(Comment).count() if can(request.user, "moderate_comments") else 0,
-                "media": QuerySet(Post).filter(content_type="attachment").count() if can(request.user, "upload_files") else 0,
-            },
+            stats=stats,
             recent_posts=posts[:6],
             type_counts=[
                 {"label": cfg["label"], "count": QuerySet(Post).filter(content_type=slug).count(),
@@ -142,6 +188,10 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             can_comments=can(request.user, "moderate_comments"),
             can_users=can(request.user, "list_users"),
             can_themes=can(request.user, "switch_themes"),
+            widget_meta=list_registered_widget_meta(request.user),
+            hidden_widgets=hidden_widgets,
+            collapsed_widgets=collapsed_widgets,
+            custom_widgets=render_custom_dashboard_widgets(request.user, widget_ctx, screen_opts),
         )
 
     # ── Posts and pages list ─────────────────────────────────────────────────
@@ -175,6 +225,9 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             paged = max(1, int(request.query_string.get("paged", "1")))
         except ValueError:
             paged = 1
+        from modules.admin.dashboard import get_screen_options
+        screen_opts = get_screen_options(request.user.id, f"edit_{post_type}")
+        per_page = max(1, min(100, int(screen_opts.get("per_page") or PER_PAGE)))
 
         from database.orm import Q, get_connection
         others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
@@ -237,15 +290,15 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             tree = [(p, d) for p, d in tree if p.status != "trash"]
             depths = {p.id: d for p, d in tree}
             total = len(tree)
-            pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
-            rows = [p for p, _d in tree[(paged - 1) * PER_PAGE: paged * PER_PAGE]]
+            pages = max(1, (total + per_page - 1) // per_page)
+            rows = [p for p, _d in tree[(paged - 1) * per_page: paged * per_page]]
         else:
             total = rows_qs.count()
-            pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+            pages = max(1, (total + per_page - 1) // per_page)
             rows = (
                 rows_qs.order_by("-created_at", "-id")
-                .limit(PER_PAGE)
-                .offset((paged - 1) * PER_PAGE)
+                .limit(per_page)
+                .offset((paged - 1) * per_page)
                 .all()
             )
 

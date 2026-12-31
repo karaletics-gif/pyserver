@@ -23,21 +23,21 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **58** |
+| **Completed** (§1) | **61** |
 | **Completed with Limitations** (§2) | **26** |
-| **Partially Implemented** (§3) | **4** |
-| **Pending** (§3) | **2** |
+| **Partially Implemented** (§3) | **3** |
+| **Pending** (§3) | **0** |
 | **Needs Verification** (§3) | **3** |
 | **Future Scope** (§4) | **18** |
 | **Total Audited** | **111** |
 
-*(Section 3 holds **9** active non-future items: 4 Partially Implemented + 2 Pending + 3 Needs Verification.)*
+*(Section 3 holds **6** active non-future items: 3 Partially Implemented + 0 Pending + 3 Needs Verification.)*
 
 ---
 
 ## Section 1: Completed Functionality
 
-*(58 features — implemented, integrated, and verified via the 40-suite test runner.)*
+*(61 features — implemented, integrated, and verified via the 41-suite test runner.)*
 
 ### Core CMS, HTTP & Infrastructure (12)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
@@ -92,7 +92,7 @@
 42. **Block Bindings API** — `core/post-meta` (non-`_`) and `core/site-option` allowlist wired into `blocks/registry.py::render_block()` ([blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase4_modern_apis.py`).
 43. **CORS Middleware & `/api/batch/v1`** — `APICORSMiddleware` (`CORS_ORIGINS`, `OPTIONS` `204`), 25 sub-request cap, path/recursion guards ([modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase3_rest_v2.py`).
 44. **Link Manager (`py_links`) & Disabled-by-Default XML-RPC** — `/py-admin/link-manager.py`, `/api/links`, `/xmlrpc.php` (`ENABLE_XMLRPC=false` → `403`, XXE-guarded when enabled) ([modules/admin/network_links.py](modules/admin/network_links.py), [modules/api/xmlrpc.py](modules/api/xmlrpc.py)).
-45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (40 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (41 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
 46. **Per-Request `autoload` Options Preload** — `AuthMiddleware.dispatch()` warms `Setting.preload_autoload()` once per request to avoid N+1 `py_options` reads and clears cache on DB switch ([cms/middleware.py](cms/middleware.py), [database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 47. **Versioned DB Migrations (`db_version`)** — `CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, idempotent skip on reboot, and core lookup indexes (`idx_py_posts_status_type`, `idx_py_comments_post_app`, `idx_py_options_autoload`) ([database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 48. **Rotating JSON-Lines Logger & Optional JSON Stdout** — Thread-safe `RotatingFileHandler` (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) + `LOG_FORMAT=json` stdout mode ([blocks/logger.py](blocks/logger.py), `tests/smoke_phase6_runtime.py`).
@@ -106,6 +106,9 @@
 56. **TOTP 2FA Browser Enrollment, Backup Codes & Login UX** — Pending-then-confirm RFC 6238 enrollment on `/py-admin/profile.py`, one-time backup codes, password/TOTP-guarded regenerate & disable, and optional `totp_code` inputs on `/login` and `/py-login` ([modules/auth/two_factor.py](modules/auth/two_factor.py), [templates/admin/profile.html](templates/admin/profile.html), [templates/login.html](templates/login.html), [modules/auth/login_page.py](modules/auth/login_page.py), `tests/smoke_phase6_2fa_ui.py`).
 57. **Composable SQL Query Builder (`Q`, `join`, `meta_query`, `tax_query`)** — `AND`/`OR`/`NOT` `Q` expressions, validated `join()`/`distinct()`, `EXISTS`/`NOT EXISTS` `meta_query()` & `tax_query()`, and table-qualified lookups compatible with SQLite & MySQL ([database/orm.py](database/orm.py), `tests/smoke_phase7_queries.py`).
 58. **SQL-Paginated `edit_list`, Month/Author Filters & `MAX_POST_REVISIONS`** — `GROUP BY` status counts, `m=YYYYMM` Month/Year dropdown, SQL `LIMIT`/`OFFSET` + `tax_query` + `Q` search, author reassignment dropdown with ownership guard across post & page editors, and configurable `MAX_POST_REVISIONS` pruning ([modules/admin/routes.py](modules/admin/routes.py), [app.py](app.py), [cms/content/service.py](cms/content/service.py), [templates/admin/posts.html](templates/admin/posts.html), `tests/smoke_phase7_queries.py`).
+59. **Sticky Frontend Admin Bar (`show_admin_bar_front`)** — Compact accessible `#py-front-adminbar` injected on public pages for logged-in users (`Dashboard`, `Customize`, `+ New Post`, contextual `Edit Post`/`Edit Page`) and hidden for anonymous visitors or opted-out profiles ([app.py](app.py), `tests/smoke_phase7_admin_dx.py`).
+60. **Dashboard Widgets API, Collapsible Cards & Screen Options / Help Tabs** — `register_dashboard_widget()`, capability gating, native `<details>` collapsible cards, Help drawer, and per-user Screen Options (`hidden_widgets`, `edit_<type>` `per_page`) persisted in `py_usermeta` ([modules/admin/dashboard.py](modules/admin/dashboard.py), [templates/admin/index.html](templates/admin/index.html), [modules/admin/routes.py](modules/admin/routes.py), `tests/smoke_phase7_admin_dx.py`).
+61. **Standard `admin-ajax` & `admin-post` Hook Endpoints** — `/py-admin/admin-ajax.py` (`wp_ajax.*` / `wp_ajax_nopriv.*`) and `/py-admin/admin-post.py` (`admin_post.*` / `admin_post_nopriv.*`) with action validation and optional `_wpnonce` verification ([modules/admin/dashboard.py](modules/admin/dashboard.py), [modules/admin/routes.py](modules/admin/routes.py), `tests/smoke_phase7_admin_dx.py`).
 
 ---
 
@@ -146,7 +149,7 @@
 
 ## Section 3: Pending Implementation
 
-*(9 genuinely incomplete items: 4 Partially Implemented + 2 Pending + 3 Needs Verification.)*
+*(6 genuinely incomplete items: 3 Partially Implemented + 0 Pending + 3 Needs Verification.)*
 
 | Feature | Current Status | Priority | Dependencies | Current Implementation | Missing Work | Acceptance Criteria | Testing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -156,9 +159,6 @@
 | **i18n UI Wrapping & Locale Selector** | Partially Implemented | P2 | `blocks/i18n.py`, `modules/admin/settings.py` | `html_lang()`/`text_direction()` wired; `es_ES`/`ar` starter catalogs exist | Add `locale` dropdown to General Settings & Profile; wrap core admin nav/headings in `__(...)` | Switching `locale=es_ES` visibly translates admin sidebar/headings | Admin HTTP smoke test |
 | **Editorial Notes Sidebar UI** | Partially Implemented | P2 | `blocks/notes.py`, `templates/admin/post_edit.html` | Full REST API at `/api/posts/<id>/notes` | Add collaborative Notes panel (list/add/resolve/react) to admin & theme editors | Editors create, react to, and resolve notes from the editor screen | Editor UI smoke test |
 | **Multisite Runtime Middleware & Per-Site Table Prefixing** | Partially Implemented | P2 (P4 if unused) | `cms/multisite.py`, `database/orm.py` | 5 global tables, `resolve_site()`, `switch_site()`, signups, `/py-admin/network/sites.py` | Wire `resolve_site()` middleware when `MULTISITE=true`, add dedicated `super_admin` cap, and isolate tables by `blog_id` prefix if full multi-tenancy is required | Two sites under one process read/write separate post/option sets | Multi-site isolation smoke test |
-| **Frontend Admin Bar (`show_admin_bar_front`)** | Pending | P2 | `app.py`, `templates/admin/*`, `themes/*` | Preference saved in `py_users.show_admin_bar_front` | Inject compact sticky bar on public pages for logged-in users (`Edit`, `Customize`, `New`, `Dashboard`) | Logged-in admin sees bar; anonymous visitor never sees it | Public page smoke test |
-| **Dashboard Widgets API & Screen Options / Help Tabs** | Partially Implemented | P2 | `templates/admin/index.html`, `modules/admin/routes.py` | Dashboard cards hardcoded; no per-user screen prefs | Add `register_dashboard_widget()` + collapsible cards; persist Screen Options (per-page, columns) in `py_usermeta` | Plugin registers custom widget and user hides/shows columns across reload | Admin smoke test |
-| **`admin-ajax` / `admin-post` Standard Endpoints** | Pending | P2 | `modules/admin/routes.py` | Plugins must register manual routes | Add `/py-admin/admin-ajax.py` (`action` hook w/ auth & `nopriv` + nonce) & `admin-post.py` | Plugin registers AJAX action via hook and receives JSON response | Hooked AJAX smoke test |
 
 ---
 

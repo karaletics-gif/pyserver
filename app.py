@@ -147,6 +147,58 @@ def _base_ctx(request: Request) -> dict:
     inject_flash(request, ctx)
     return ctx
 
+def _build_frontend_admin_bar(request: Request, ctx: dict) -> str:
+    user = getattr(request, "user", None)
+    if not user or not getattr(user, "show_admin_bar_front", 1):
+        return ""
+    if request.path.startswith("/py-admin") or request.path in ("/login", "/py-login", "/register"):
+        return ""
+    import html as _html
+    from modules.auth.permissions import can
+    links: list[tuple[str, str]] = []
+    if can(user, "edit_posts"):
+        links.append(("Dashboard", "/py-admin/index.py"))
+    else:
+        links.append(("Dashboard", "/dashboard"))
+    if can(user, "manage_settings"):
+        links.append(("Customize", "/py-admin/customize.py"))
+    if can(user, "write_post"):
+        links.append(("+ New Post", "/posts/new"))
+    target = ctx.get("post") or ctx.get("page")
+    if target is not None and getattr(target, "id", None) and can(user, "edit_post", target):
+        if getattr(target, "content_type", "post") == "page":
+            links.append(("Edit Page", f"/py-admin/post.py?post={target.id}"))
+        elif getattr(target, "slug", None):
+            links.append(("Edit Post", f"/posts/{_html.escape(str(target.slug), quote=True)}/edit"))
+    left_html = "".join(
+        f'<a href="{_html.escape(url, quote=True)}" style="color:#f0f0f1;text-decoration:none;padding:0 10px;line-height:32px;font-size:13px">{_html.escape(lbl)}</a>'
+        for lbl, url in links
+    )
+    name = _html.escape(getattr(user, "display_name", "") or getattr(user, "name", "Account"))
+    return (
+        '<style id="py-front-adminbar-css">body{padding-top:32px!important}'
+        '#py-front-adminbar a:hover{background:#2c3338;color:#72aee6!important}</style>'
+        '<div id="py-front-adminbar" role="navigation" aria-label="Site Toolbar" '
+        'style="position:fixed;top:0;left:0;right:0;height:32px;z-index:99999;background:#1d2327;'
+        'color:#f0f0f1;display:flex;align-items:center;justify-content:space-between;'
+        'font-family:system-ui,-apple-system,sans-serif;padding:0 8px;box-sizing:border-box">'
+        f'<div style="display:flex;align-items:center">{left_html}</div>'
+        f'<a href="/py-admin/profile.py" style="color:#f0f0f1;text-decoration:none;padding:0 10px;line-height:32px;font-size:13px">Howdy, {name}</a>'
+        '</div>'
+    )
+
+
+def _inject_admin_bar(html: str, request: Request, template: str, ctx: dict) -> str:
+    if template == "editor" or 'id="py-front-adminbar"' in html:
+        return html
+    bar = _build_frontend_admin_bar(request, ctx)
+    if not bar:
+        return html
+    from blocks.html_processor import find_tag_close
+    pos = find_tag_close(html, "body", last=True)
+    return html[:pos] + bar + html[pos:] if pos != -1 else html + bar
+
+
 def theme_render(template: str, request: Request, extra: dict = None) -> str:
     from cms.seo import build_seo_tags
     ctx = _base_ctx(request)
@@ -182,9 +234,11 @@ def theme_render(template: str, request: Request, extra: dict = None) -> str:
                         preview_theme = cs["theme"]
             with customizer.preview_override_values(overlay):
                 if preview_theme and preview_theme in loader.discover():
-                    return loader.render_theme(preview_theme, template, ctx)
-                return loader.render(template, ctx)
-    return loader.render(template, ctx)
+                    rendered = loader.render_theme(preview_theme, template, ctx)
+                else:
+                    rendered = loader.render(template, ctx)
+                return _inject_admin_bar(rendered, request, template, ctx)
+    return _inject_admin_bar(loader.render(template, ctx), request, template, ctx)
 
 def admin_render(template: str, request: Request, extra: dict = None) -> str:
     ctx = _base_ctx(request)

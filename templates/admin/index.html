@@ -1,10 +1,38 @@
 <?py extend("layout.html") ?>
 <?py block "title": ?>Dashboard<?py endblock ?>
 <?py block "content": ?>
-<h1 class="heading">Dashboard</h1>
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+  <h1 class="heading">Dashboard</h1>
+  <div style="display:flex;gap:8px">
+    <details id="screen-options-wrap">
+      <summary class="button">Screen Options</summary>
+      <form method="POST" action="/py-admin/screen-options.py" class="card" style="padding:12px;margin-top:6px">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+        <input type="hidden" name="screen" value="dashboard">
+        <input type="hidden" name="screen_options_present" value="1">
+        <input type="hidden" name="redirect_to" value="/py-admin/index.py">
+        <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px">
+          <?py for wm in locals().get("widget_meta", []): ?>
+          <label><input type="checkbox" name="visible_widgets" value="<?= wm['id'] ?>"<?py if wm['id'] not in locals().get("hidden_widgets", set()): ?> checked<?py end ?>> <?= wm['title'] ?></label>
+          <?py end ?>
+        </div>
+        <button class="button button-primary" type="submit">Apply</button>
+      </form>
+    </details>
+    <details id="help-tab-wrap">
+      <summary class="button">Help</summary>
+      <div class="card" style="padding:12px;margin-top:6px;max-width:360px">
+        <p class="muted" style="margin:0">Use <strong>Screen Options</strong> to show or hide Dashboard widgets, and click any widget header to collapse or expand it. Press <code>Ctrl+K</code> to open the Command Palette.</p>
+      </div>
+    </details>
+  </div>
+</div>
+<?py _hidden = locals().get("hidden_widgets", set()) ?>
+<?py _collapsed = locals().get("collapsed_widgets", set()) ?>
 <div class="dash-grid">
-  <section class="card">
-    <h2>At a Glance</h2>
+  <?py if "at_a_glance" not in _hidden: ?>
+  <details class="card dash-widget" data-widget-id="at_a_glance"<?py if "at_a_glance" not in _collapsed: ?> open<?py end ?>>
+    <summary><h2>At a Glance</h2></summary>
     <div class="inside">
       <ul class="glance">
         <li><a href="/py-admin/edit.py"><?= stats["posts"] ?> Posts</a></li>
@@ -18,10 +46,12 @@
       </ul>
       <p class="muted">Theme: <?py if locals().get("can_themes"): ?><a href="/py-admin/themes.py"><?= active_theme.name ?></a><?py else: ?><?= active_theme.name ?><?py end ?></p>
     </div>
-  </section>
+  </details>
+  <?py end ?>
 
-  <section class="card">
-    <h2>Quick Draft</h2>
+  <?py if "quick_draft" not in _hidden: ?>
+  <details class="card dash-widget" data-widget-id="quick_draft"<?py if "quick_draft" not in _collapsed: ?> open<?py end ?>>
+    <summary><h2>Quick Draft</h2></summary>
     <div class="inside">
       <form method="POST" action="/posts/new">
         <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
@@ -30,10 +60,12 @@
         <button class="button button-primary" name="action" value="save">Save Draft</button>
       </form>
     </div>
-  </section>
+  </details>
+  <?py end ?>
 
-  <section class="card">
-    <h2>Activity</h2>
+  <?py if "activity" not in _hidden: ?>
+  <details class="card dash-widget" data-widget-id="activity"<?py if "activity" not in _collapsed: ?> open<?py end ?>>
+    <summary><h2>Activity</h2></summary>
     <div class="inside">
       <?py if recent_posts: ?>
         <?py for p in recent_posts: ?>
@@ -41,10 +73,12 @@
         <?py end ?>
       <?py else: ?><p class="muted">No posts yet.</p><?py end ?>
     </div>
-  </section>
+  </details>
+  <?py end ?>
 
-  <section class="card">
-    <h2>Recent Comments</h2>
+  <?py if "recent_comments" not in _hidden: ?>
+  <details class="card dash-widget" data-widget-id="recent_comments"<?py if "recent_comments" not in _collapsed: ?> open<?py end ?>>
+    <summary><h2>Recent Comments</h2></summary>
     <div class="inside">
       <?py if recent_comments: ?>
         <?py for c in recent_comments: ?>
@@ -52,6 +86,14 @@
         <?py end ?>
       <?py else: ?><p class="muted">No comments yet.</p><?py end ?>
     </div>
-  </section>
+  </details>
+  <?py end ?>
+
+  <?py for cw in locals().get("custom_widgets", []): ?>
+  <details class="card dash-widget" data-widget-id="<?= cw['id'] ?>"<?py if not cw.get('collapsed'): ?> open<?py end ?>>
+    <summary><h2><?= cw['title'] ?></h2></summary>
+    <div class="inside"><?=! cw['html'] ?></div>
+  </details>
+  <?py end ?>
 </div>
 <?py endblock ?>
