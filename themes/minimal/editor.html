@@ -53,6 +53,7 @@
   <option value="future"<?py if _st == "future": ?> selected<?py end ?>>Scheduled</option>
   <?py end ?>
 </select>
+<?py if locals().get("can_edit_others") and locals().get("authors_list"): ?><label for="author_id">Author</label><select id="author_id" name="author_id"><?py cur_aid = post.author_id if editing else (current_user.id if current_user else 0) ?><?py for a in authors_list: ?><option value="<?= a.id ?>"<?py if a.id == cur_aid: ?> selected<?py end ?>><?= a.display_name or a.name ?> (<?= a.email ?>)</option><?py end ?></select><?py end ?>
 <label for="scheduled_at">Schedule date (UTC, YYYY-MM-DD HH:MM:SS)</label><input id="scheduled_at" name="scheduled_at" value="<?py if editing and post.status == 'future': ?><?= post.published_at or '' ?><?py end ?>">
 <label for="post_password">Password protection (optional)</label><input id="post_password" name="post_password" value="<?py if editing: ?><?= post.post_password or '' ?><?py end ?>">
 <label for="featured_image_id">Featured image</label>

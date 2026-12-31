@@ -75,6 +75,14 @@
     <?py end ?>
     <div class="form-field"><label for="meta_title">SEO Meta Title</label><input type="text" id="meta_title" name="meta_title" style="width:100%" value="<?= form.get('meta_title', (item.meta_title or '') if item else '') ?>"></div>
     <div class="form-field"><label for="meta_desc">SEO Meta Description</label><input type="text" id="meta_desc" name="meta_desc" style="width:100%" value="<?= form.get('meta_desc', (item.meta_desc or '') if item else '') ?>"></div>
+    <?py if locals().get("can_edit_others") and locals().get("authors_list"): ?>
+    <div class="form-field"><label for="author_id">Author</label>
+      <?py cur_aid = item.author_id if item else (current_user.id if current_user else 0) ?>
+      <select id="author_id" name="author_id" style="width:100%">
+        <?py for a in authors_list: ?><option value="<?= a.id ?>"<?py if a.id == cur_aid: ?> selected<?py end ?>><?= a.display_name or a.name ?> (<?= a.email ?>)</option><?py end ?>
+      </select>
+    </div>
+    <?py end ?>
     <div class="form-field"><input type="hidden" name="comment_status_present" value="1"><label><input type="checkbox" name="comment_status" value="open"<?py if not item or (item.comment_status or "open") != "closed": ?> checked<?py end ?>> Allow comments</label></div>
   </div>
   <?py if item and item.status == "published": ?>

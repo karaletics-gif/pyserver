@@ -57,6 +57,7 @@ ENABLE_GZIP = (get("ENABLE_GZIP", "true") or "true").lower() in ("1", "true", "y
 CSP_POLICY = (get("CSP_POLICY", "") or "").strip()
 ENABLE_XMLRPC = (get("ENABLE_XMLRPC", "false") or "").lower() in ("1", "true", "yes")
 MULTISITE = (get("MULTISITE", "false") or "").lower() in ("1", "true", "yes")
+MAX_POST_REVISIONS = get_int("MAX_POST_REVISIONS", 0)
 SECRET_KEY = get("SECRET_KEY") or ""
 
 

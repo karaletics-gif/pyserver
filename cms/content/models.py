@@ -256,8 +256,8 @@ class PostRevision(Model):
 
     @classmethod
     def snapshot(cls, post: Post, changed_by: int, note: str = "") -> PostRevision:
-        """Create an immutable snapshot of *post* right now."""
-        return cls.objects.create(
+        """Create an immutable snapshot of *post* right now and honor MAX_POST_REVISIONS."""
+        rev = cls.objects.create(
             post_id    = post.id,
             revision   = post.revision,
             title      = post.title,
@@ -268,6 +268,10 @@ class PostRevision(Model):
             changed_by = changed_by,
             change_note= note,
         )
+        if (post.revision or 0) > 0:
+            from cms.content.service import prune_revisions
+            prune_revisions(post.id)
+        return rev
 
     def __repr__(self) -> str:
         return (f"<PostRevision post_id={self.post_id} "

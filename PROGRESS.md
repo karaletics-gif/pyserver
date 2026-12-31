@@ -11,9 +11,9 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 6.4** (TOTP 2FA Browser UX).
+- **Latest Completed Phase:** **Phase 7.1** (SQL `QuerySet` Composition, Scalable `edit_list` & Revision Cap).
 - **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **174 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems remain partial or future scope.
-- **Current Test Status:** **39/39 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Current Test Status:** **40/40 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
 - **Known Environment / Verification Limitations:**
   - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
   - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
@@ -28,7 +28,8 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 6.4** | TOTP 2FA Browser UX | *(this commit)* | `modules/auth/two_factor.py` (`start_2fa_setup`, `get_pending_2fa_setup`, `confirm_2fa_setup`, `cancel_2fa_setup`, `count_backup_codes`, `reset_backup_codes`), `modules/admin/routes.py` + `templates/admin/profile.html` (pending-then-confirm enrollment, one-time backup codes, password/TOTP-guarded regenerate & disable), `templates/login.html` + `modules/auth/login_page.py` (optional `totp_code` input) | `tests/smoke_phase6_2fa_ui.py` & `scripts/run_all_tests.py` PASS (39/39) | Renders manual Base32 secret & `otpauth://` URI offline (no QR SVG/image generator bundled); live MySQL 8 CI job still awaits remote GitHub Actions execution. |
+| **Phase 7.1** | SQL `QuerySet` Composition, Scalable `edit_list` & Revision Cap | *(this commit)* | `database/orm.py` (`Q` AND/OR/NOT, `join()`, `distinct()`, `meta_query()`, `tax_query()`), `modules/admin/routes.py` + `templates/admin/posts.html` (SQL `GROUP BY` status counts, `SUBSTR` Month/Year `m=YYYYMM` filter, `tax_query` category, `Q` OR search, SQL `LIMIT`/`OFFSET`), `app.py` + `templates/admin/post_edit.html` + `themes/{default,minimal}/editor.html` (author dropdown & reassignment guard), `core/config.py` + `cms/content/{models,service}.py` (`MAX_POST_REVISIONS` + `prune_revisions()`) | `tests/smoke_phase7_queries.py` & `scripts/run_all_tests.py` PASS (40/40) | Unfiltered `page` tree view slices hierarchy in Python; `MAX_POST_REVISIONS` defaults to `0` (unlimited) until configured; live MySQL 8 CI execution still pending remote verification. |
+| **Phase 6.4** | TOTP 2FA Browser UX | `69c218d` | `modules/auth/two_factor.py` (`start_2fa_setup`, `get_pending_2fa_setup`, `confirm_2fa_setup`, `cancel_2fa_setup`, `count_backup_codes`, `reset_backup_codes`), `modules/admin/routes.py` + `templates/admin/profile.html` (pending-then-confirm enrollment, one-time backup codes, password/TOTP-guarded regenerate & disable), `templates/login.html` + `modules/auth/login_page.py` (optional `totp_code` input) | `tests/smoke_phase6_2fa_ui.py` & `scripts/run_all_tests.py` PASS (39/39) | Renders manual Base32 secret & `otpauth://` URI offline (no QR SVG/image generator bundled); live MySQL 8 CI job still awaits remote GitHub Actions execution. |
 | **Phase 6.3** | Integration Wiring & REST Discovery Completion | `3be840f` | `blocks/cron.py` (`cron.publish_changesets`), `blocks/theme_loader.py` (auto `load_theme_patterns()` on activate), `blocks/html_processor.py` (`find_tag_close()`), `modules/admin/appearance.py` (comment/script/style-safe `_html_filter`), `modules/admin/menu.py` + `templates/admin/layout.html` + `static/admin/admin.css` (inline SVG sidebar icons), `app.py` (`interactivity.py` core filters surviving theme switches), `core/router.py` (`_route_specs`), `modules/api/wp_v2.py` (dynamic `/wp-json/` discovery index) | `tests/smoke_phase6_wiring.py` & `scripts/run_all_tests.py` PASS (38/38) | Full FSE `wp_template` frontend rendering remains Phase 8; live MySQL 8 CI job still awaits remote GitHub Actions execution. |
 | **Phase 6.2** | Runtime Reliability & Hardening | `eaeb26f` | `blocks/logger.py` (`RotatingFileHandler`, `LOG_MAX_BYTES`/`LOG_BACKUP_COUNT`, `LOG_FORMAT=json`), `modules/auth/sessions.py` (sliding `idle_ttl` + absolute `ttl`, DB `accessed_at` read), `blocks/theme_loader.py` (tracks & removes all theme-registered hooks/filters on `switch()`), `modules/admin/appearance.py` (atomic temp-file `theme_editor` write + `theme.edited`), `blocks/audit.py` + `app.py` + `modules/auth/service.py` (role change, password reset, theme activate/edit, plugin activate/deactivate + fixed `auth.login.after` arg unpacking) | `tests/smoke_phase6_runtime.py` & `scripts/run_all_tests.py` PASS (37/37) | Streaming multipart uploads (avoiding RAM buffering before size check) remain Future Scope; live MySQL 8 CI job still awaits remote execution. |
 | **Phase 6.1** | Database Reliability & Versioned Migrations | `db9d288` | `database/orm.py` (`RLock`, buffered cursor close, `errno 2006/2013/2055` reconnect outside tx, `rollback()`/`ping()`), `database/init_db.py` (`CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, v2 lookup indexes), `cms/middleware.py` (per-request `Setting.preload_autoload()`), `scripts/verify_mysql.py`, `.github/workflows/ci.yml` (`mysql:8.0` job) | `tests/smoke_phase6_db_reliability.py` & `scripts/run_all_tests.py` PASS (36/36) | Live MySQL 8 CI job & reconnect wrapper await remote GitHub Actions execution against a real MySQL server (**Needs Verification** — local env tested with SQLite + MySQL mocks). |
@@ -61,9 +62,9 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## C. Current Project Health
 
-### Test Suite Results (Re-Verified 2026-12-31)
+### Test Suite Results (Re-Verified 2027-01-01)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **39/39 suites passed** (`exit 0`, ~68s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **40/40 suites passed** (`exit 0`, ~81s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
@@ -73,7 +74,7 @@ All commits below were verified in `git log` and checked against the current sou
 ### Database Compatibility Status
 - **SQLite (`:memory:` / dev file):** Verified (`3.50.4`, FTS5 compiled and active).
 - **MySQL / MariaDB:** `mysql-connector-python 26.7.0` is installed and literal-safe SQL translation + installer unit tests pass against mocks, **but live MySQL/MariaDB integration has NOT been verified in this environment**.
-- **ORM Status:** `_MySQLConnection` now uses `RLock` thread serialization, eager buffered cursor closing (when `with_rows` is explicitly boolean), and single reconnect retry on disconnect `errno 2006/2013/2055` outside active transactions; `init_db.py` tracks `py_options.db_version` (`CURRENT_DB_VERSION = 2`) with v2 lookup indexes. Still pending: `OR`/`NOT`/join/`meta_query`/`tax_query` builder and eliminating the 2-write insert in `PyModel.save()`.
+- **ORM Status:** `_MySQLConnection` now uses `RLock` thread serialization, eager buffered cursor closing (when `with_rows` is explicitly boolean), and single reconnect retry on disconnect `errno 2006/2013/2055` outside active transactions; `init_db.py` tracks `py_options.db_version` (`CURRENT_DB_VERSION = 2`) with v2 lookup indexes; `QuerySet` now supports composable `Q` (`AND`/`OR`/`NOT`), `join()`, `distinct()`, `meta_query()`, and `tax_query()` (Phase 7.1). Remaining minor item: eliminating the 2-write insert in `PyModel.save()`.
 
 ### Security Status
 - **Implemented & Verified:** Path traversal guards (templates, uploads, plugin/theme editors, zip installers), escaped/DEBUG-gated `500` errors, hardening headers + conditional `HSTS` + optional `CSP_POLICY`, double-submit CSRF (`pycsrf`), action-scoped HMAC nonces, auto-persisted `SECRET_KEY`, DB-backed hashed sessions (`token_hash`), sliding-window login/reset/comment throttling, KSES HTML sanitizer, XXE DTD/ENTITY guards (WXR & XML-RPC), SSRF-guarded outbound HTTP client, authenticated HMAC-CTR+MAC encryption for AI Connector keys, Recovery Mode plugin crash isolation, Security Audit Log (`py_audit_log`), and optional TOTP 2FA hook.
@@ -91,7 +92,6 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Technical Debt
 - Remaining unwired runtime features: FSE frontend `wp_template` resolution (Phase 8) and Multisite `resolve_site()` middleware (Phase 10 / optional).
-- `modules/admin/routes.py::edit_list()` loads rows of a type into memory before filtering/paginating.
 - `modules/admin/appearance.py::_indexed()` hard-caps menu/widget rows at `MAX_ITEMS = 100`.
 - Stale module-path docstrings in several legacy-migrated files (`cms/content/slugs.py`, `cms/settings/model.py`, `cms/users/model.py`).
 
@@ -103,7 +103,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## D. Completed Feature Inventory (Summary by Domain)
 
-See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 56-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
+See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 58-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
 
 - **Core HTTP, Server & Infrastructure:** Threaded server, `PATCH`/`HEAD`/`OPTIONS`, `413` body cap, WSGI adapter, native binary responses, router regex/path wildcards, Mail API, SSRF-guarded HTTP client, DB-backed Cron scheduler.
 - **Auth, Roles & Security:** 6 roles + 40+ caps + `meta_cap`, User CRUD/bulk/reassign, self-service profile, password reset, email verification, Gravatar, User Meta UI, Application Passwords, DB-backed hashed sessions, HMAC nonces, auto-persisted `SECRET_KEY`, rate limiting, Audit Log, hardening headers + optional `CSP_POLICY`.
@@ -117,17 +117,17 @@ See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-function
 
 All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.md):
 - **Completed with Limitations (26 items):** [NeededToImplement.md §2](NeededToImplement.md#section-2-completed-with-limitations)
-- **Pending / Partially Implemented / Needs Verification (11 items):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
+- **Pending / Partially Implemented / Needs Verification (9 items):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
 - **Future Scope (18 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
 
 ---
 
 ## F. Next Recommended Phase
 
-**Phase 7.1 — SQL `QuerySet` Composition & Scalable `edit_list` / Revision Cap** (starting Phase 7 in small milestones):
-1. Add composable `OR`/`NOT`/join/`meta_query`/`tax_query` filtering to `database/orm.py::QuerySet`.
-2. Move `modules/admin/routes.py::edit_list()` filtering/pagination to SQL `LIMIT`/`OFFSET` with Month/Year filter & author dropdown.
-3. Add configurable `MAX_POST_REVISIONS` pruning in `cms/content/service.py`.
-4. Add `tests/smoke_phase7_queries.py` testing SQLite queries, 100+ seeded rows, and revision pruning.
+**Phase 7.2 — Frontend Admin Bar, `admin-ajax` / `admin-post` & Dashboard Widgets / Screen Options:**
+1. Inject sticky Frontend Admin Bar (`show_admin_bar_front`) on public pages for logged-in users (`Edit`, `Customize`, `New`, `Dashboard`).
+2. Add `/py-admin/admin-ajax.py` (authenticated + `nopriv` action hooks with nonce checks) and `/py-admin/admin-post.py`.
+3. Add `register_dashboard_widget()` + collapsible Dashboard cards + per-user Screen Options persisted in `py_usermeta`.
+4. Add `tests/smoke_phase7_admin_dx.py` verifying all three.
 
-*(Note: Verify the live `mysql:8.0` CI job in GitHub Actions asynchronously when pushed.)*
+*(Followed by **Phase 7.3** — i18n locale selector + `__(...)` wrapping of core admin navigation/headings.)*

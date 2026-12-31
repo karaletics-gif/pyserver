@@ -19,6 +19,12 @@
         <?py for c in categories: ?><option value="<?= c['slug'] ?>"<?py if c['slug'] == cat_filter: ?> selected<?py end ?>><?= "— " * c['depth'] ?><?= c['name'] ?></option><?py end ?>
       </select>
     <?py end ?>
+    <?py if locals().get("months"): ?>
+      <select name="m" aria-label="Filter by date">
+        <option value="">All Dates</option>
+        <?py for mo in months: ?><option value="<?= mo['value'] ?>"<?py if mo['value'] == locals().get('month_filter', ''): ?> selected<?py end ?>><?= mo['label'] ?></option><?py end ?>
+      </select>
+    <?py end ?>
     <?py if authors_list: ?>
       <select name="author" aria-label="Filter by author">
         <option value="">All Authors</option>

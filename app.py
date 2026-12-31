@@ -327,10 +327,14 @@ def _editor_ctx(request, post=None, editing=False, error=None,
     )
     revisions = get_revisions(post.id) if (editing and post and post.id) else []
     media_items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
+    can_edit_others = can(request.user, "edit_others_posts")
+    authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
     return {
         "post": post, "editing": editing, "revisions": revisions,
         "can_publish": can(request.user, "publish_post"),
         "can_delete":  can(request.user, "delete_post"),
+        "can_edit_others": can_edit_others,
+        "authors_list": authors_list,
         "error": error, "flash_ok": flash_ok,
         "form_title": form_title, "form_body": form_body,
         "all_categories": all_cats,
@@ -417,8 +421,12 @@ def new_post(request: Request) -> Response:
             status = sel_status
         else:
             status = "draft"
+        chosen_author_id = request.user.id
+        raw_aid = request.form.get("author_id", "").strip()
+        if can(request.user, "edit_others_posts") and raw_aid.isdigit() and QuerySet(User).filter(id=int(raw_aid)).exists():
+            chosen_author_id = int(raw_aid)
         post   = create_post(
-            title=title, body=sanitize_for_user(body, request.user), author_id=request.user.id,
+            title=title, body=sanitize_for_user(body, request.user), author_id=chosen_author_id,
             slug          = request.form.get("slug","").strip() or None,
             excerpt       = sanitize_for_user(request.form.get("excerpt","").strip(), request.user),
             status        = status,
@@ -496,6 +504,13 @@ def edit_post(request: Request, slug: str) -> Response:
             set_featured_image(post.id, int(raw_fi) if raw_fi.isdigit() else None)
         if can_pub and "lifecycle_present" in request.form:
             set_post_sticky(post.id, request.form.get("sticky") == "1")
+        raw_aid = request.form.get("author_id", "").strip()
+        if can(request.user, "edit_others_posts") and raw_aid.isdigit():
+            new_aid = int(raw_aid)
+            if new_aid != post.author_id and QuerySet(User).filter(id=new_aid).exists():
+                fresh = QuerySet(Post).get(id=post.id)
+                fresh.author_id = new_aid
+                fresh.save()
         _apply_post_terms_from_request(request, post.id)
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:

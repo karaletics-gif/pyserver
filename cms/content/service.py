@@ -657,6 +657,38 @@ def update_page(
 # Revisions
 # ─────────────────────────────────────────────────────────────────────────────
 
+def prune_revisions(post_id: int, max_revisions: int | None = None) -> int:
+    """
+    Prune oldest non-autosave revisions (revision > 0) for *post_id* beyond *max_revisions*.
+    When *max_revisions* is omitted, reads MAX_POST_REVISIONS from env / core.config (0 = unlimited).
+    """
+    import os
+    from core import config
+    if max_revisions is None:
+        raw = os.environ.get("MAX_POST_REVISIONS")
+        try:
+            cap = int(raw) if raw is not None else config.MAX_POST_REVISIONS
+        except ValueError:
+            cap = config.MAX_POST_REVISIONS
+    else:
+        cap = int(max_revisions)
+    if cap <= 0:
+        return 0
+    revs = (
+        QuerySet(PostRevision)
+        .filter(post_id=post_id, revision__gt=0)
+        .order_by("-revision", "-id")
+        .all()
+    )
+    stale = revs[cap:]
+    if not stale:
+        return 0
+    stale_ids = [r.id for r in stale if r.id is not None]
+    if not stale_ids:
+        return 0
+    return QuerySet(PostRevision).filter(id__in=stale_ids).delete()
+
+
 def get_revisions(post_id: int) -> list[PostRevision]:
     """All revisions for a post (excluding autosaves), newest first."""
     return [

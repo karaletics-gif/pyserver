@@ -440,6 +440,84 @@ _OPS = {
     "isnull": "IS NULL",
 }
 
+_META_TABLES = {
+    "posts":    ("postmeta", "post_id"),
+    "users":    ("usermeta", "user_id"),
+    "comments": ("commentmeta", "comment_id"),
+    "terms":    ("termmeta", "term_id"),
+}
+
+_ALLOWED_JOIN_TYPES = frozenset({"INNER", "LEFT", "RIGHT"})
+_ALLOWED_META_COMPARE = frozenset({"=", "!=", "<", "<=", ">", ">=", "LIKE", "IN", "EXISTS", "NOT EXISTS"})
+_ALLOWED_TAX_FIELDS = frozenset({"slug", "term_id", "name"})
+_ALLOWED_TAX_OPS = frozenset({"IN", "NOT IN"})
+
+
+def _compile_lookup(raw_key: str, val: Any, table: str = "") -> tuple[str, list]:
+    """Compile one Django-style field lookup (e.g. title__like='%a%') safely."""
+    if "__" in raw_key:
+        col, op_name = raw_key.rsplit("__", 1)
+    else:
+        col, op_name = raw_key, "eq"
+    col = _check_ident(col)
+    op = _OPS.get(op_name)
+    if op is None:
+        raise ValueError(f"Unknown lookup: {op_name!r}. Valid: {list(_OPS)}")
+    qcol = f'"{_check_ident(table)}"."{col}"' if table else f'"{col}"'
+    if op_name == "isnull":
+        return f'{qcol} IS {"NULL" if val else "NOT NULL"}', []
+    if op_name == "in":
+        vals = list(val)
+        if not vals:
+            return "1 = 0", []
+        placeholders = ",".join("?" * len(vals))
+        return f"{qcol} IN ({placeholders})", vals
+    return f"{qcol} {op} ?", [val]
+
+
+class Q:
+    """Composable SQL filter expression supporting AND (&), OR (|), and NOT (~)."""
+
+    def __init__(self, _op: str = "AND", _children: list | None = None, _negated: bool = False, **kwargs) -> None:
+        self._op = _op
+        self._children = list(_children) if _children is not None else list(kwargs.items())
+        self._negated = _negated
+
+    def _combine(self, other: Q, op: str) -> Q:
+        if not isinstance(other, Q):
+            raise TypeError(f"Expected Q object, got {type(other).__name__}")
+        return Q(_op=op, _children=[self, other])
+
+    def __and__(self, other: Q) -> Q:
+        return self._combine(other, "AND")
+
+    def __or__(self, other: Q) -> Q:
+        return self._combine(other, "OR")
+
+    def __invert__(self) -> Q:
+        return Q(_op=self._op, _children=self._children, _negated=not self._negated)
+
+    def compile(self, table: str = "") -> tuple[str, list]:
+        parts: list[str] = []
+        params: list[Any] = []
+        for child in self._children:
+            if isinstance(child, Q):
+                frag, sub_params = child.compile(table=table)
+                if frag:
+                    parts.append(f"({frag})")
+                    params.extend(sub_params)
+            else:
+                k, v = child
+                frag, sub_params = _compile_lookup(k, v, table=table)
+                parts.append(frag)
+                params.extend(sub_params)
+        if not parts:
+            return "", []
+        joined = f" {self._op} ".join(parts)
+        if self._negated:
+            joined = f"NOT ({joined})"
+        return joined, params
+
 
 class QuerySet:
     """
@@ -448,18 +526,19 @@ class QuerySet:
 
     Filtering
     ---------
-    Lookups use Django-style double-underscore suffixes:
+    Lookups use Django-style double-underscore suffixes and optional Q objects:
 
-        .filter(age__gte=18)         → WHERE age >= 18
-        .filter(name__like="%alice%")→ WHERE name LIKE '%alice%'
-        .filter(name="Alice")        → WHERE name = 'Alice'  (exact, short-hand)
-        .filter(deleted__isnull=True)→ WHERE deleted IS NULL
-        .filter(role__in=["a","b"]) → WHERE role IN ('a','b')
+        .filter(age__gte=18)                              → WHERE age >= 18
+        .filter(Q(title__like="%a%") | Q(body__like="%a%"))
+        .meta_query("featured", "1")
+        .tax_query("category", ["news"])
     """
 
     def __init__(self, model: type[Model]) -> None:
         self._model    = model
         self._wheres:  list[tuple[str, list]]  = []  # (sql_fragment, params)
+        self._joins:   list[str]               = []
+        self._distinct: bool                   = False
         self._order:   list[str]               = []
         self._limit_:  int | None              = None
         self._offset_: int | None              = None
@@ -468,66 +547,172 @@ class QuerySet:
 
     def _clone(self) -> QuerySet:
         q = QuerySet(self._model)
-        q._wheres  = list(self._wheres)
-        q._order   = list(self._order)
-        q._limit_  = self._limit_
-        q._offset_ = self._offset_
+        q._wheres   = list(self._wheres)
+        q._joins    = list(self._joins)
+        q._distinct = self._distinct
+        q._order    = list(self._order)
+        q._limit_   = self._limit_
+        q._offset_  = self._offset_
         return q
 
     # ── Public chainable methods ──────────────────────────────────────────────
 
-    def filter(self, **kwargs) -> QuerySet:
-        """Add WHERE clauses. Returns a new QuerySet (immutable chain)."""
+    def filter(self, *q_objs: Q, **kwargs) -> QuerySet:
+        """Add WHERE clauses (Q objects and/or keyword lookups). Immutable chain."""
         q = self._clone()
+        table = self._model._table
+        for expr in q_objs:
+            if not isinstance(expr, Q):
+                raise TypeError(f"Positional filter arguments must be Q objects, got {type(expr).__name__}")
+            frag, params = expr.compile(table=table)
+            if frag:
+                q._wheres.append((f"({frag})", params))
         for raw_key, val in kwargs.items():
-            if "__" in raw_key:
-                col, op_name = raw_key.rsplit("__", 1)
-            else:
-                col, op_name = raw_key, "eq"
-
-            col = _check_ident(col)
-            op = _OPS.get(op_name)
-            if op is None:
-                raise ValueError(f"Unknown lookup: {op_name!r}. "
-                                 f"Valid: {list(_OPS)}")
-
-            if op_name == "isnull":
-                clause = f'"{col}" IS {"NULL" if val else "NOT NULL"}'
-                q._wheres.append((clause, []))
-            elif op_name == "in":
-                vals = list(val)
-                if not vals:
-                    q._wheres.append(("1 = 0", []))
-                else:
-                    placeholders = ",".join("?" * len(vals))
-                    q._wheres.append((f'"{col}" IN ({placeholders})', vals))
-            else:
-                q._wheres.append((f'"{col}" {op} ?', [val]))
+            frag, params = _compile_lookup(raw_key, val, table=table)
+            q._wheres.append((frag, params))
         return q
 
-    def exclude(self, **kwargs) -> QuerySet:
-        """Negate a filter. exclude(active=True) → WHERE NOT active = 1."""
+    def exclude(self, *q_objs: Q, **kwargs) -> QuerySet:
+        """Negate a filter. exclude(active=True) → WHERE NOT ("tbl"."active" = 1)."""
         q = self._clone()
-        inner = QuerySet(self._model)
-        inner._wheres = []
-        sub = inner.filter(**kwargs)
+        sub = QuerySet(self._model).filter(*q_objs, **kwargs)
         if sub._wheres:
             frag, params = self._merge_wheres(sub._wheres)
             q._wheres.append((f"NOT ({frag})", params))
         return q
 
+    def distinct(self) -> QuerySet:
+        """Emit SELECT DISTINCT rows."""
+        q = self._clone()
+        q._distinct = True
+        return q
+
+    def join(
+        self,
+        table: str,
+        on_left: str,
+        on_right: str,
+        *,
+        join_type: str = "INNER",
+        alias: str | None = None,
+    ) -> QuerySet:
+        """Add a validated JOIN against *table* on base.on_left = target.on_right."""
+        jtype = (join_type or "INNER").strip().upper()
+        if jtype not in _ALLOWED_JOIN_TYPES:
+            raise ValueError(f"Unsupported join_type {join_type!r}. Valid: {sorted(_ALLOWED_JOIN_TYPES)}")
+        base = _check_ident(self._model._table)
+        target = _check_ident(table)
+        target_ref = _check_ident(alias) if alias else target
+        left_col = _check_ident(on_left)
+        right_col = _check_ident(on_right)
+        alias_sql = f' AS "{target_ref}"' if alias else ""
+        q = self._clone()
+        q._joins.append(f'{jtype} JOIN "{target}"{alias_sql} ON "{base}"."{left_col}" = "{target_ref}"."{right_col}"')
+        return q
+
+    def meta_query(
+        self,
+        key: str,
+        value: Any = None,
+        *,
+        compare: str = "=",
+        meta_table: str | None = None,
+        fk_col: str | None = None,
+    ) -> QuerySet:
+        """Filter rows by an EXISTS / NOT EXISTS subquery against their metadata table."""
+        op = (compare or "=").strip().upper()
+        if op not in _ALLOWED_META_COMPARE:
+            raise ValueError(f"Unsupported meta compare {compare!r}. Valid: {sorted(_ALLOWED_META_COMPARE)}")
+        base = _check_ident(self._model._table)
+        unprefixed = base[len(TABLE_PREFIX):] if TABLE_PREFIX and base.startswith(TABLE_PREFIX) else base
+        if meta_table is None or fk_col is None:
+            inferred = _META_TABLES.get(unprefixed)
+            if not inferred:
+                raise ValueError(f"No default meta table for {base!r}; pass meta_table and fk_col explicitly.")
+            meta_table = meta_table or f"{TABLE_PREFIX}{inferred[0]}"
+            fk_col = fk_col or inferred[1]
+        mt = _check_ident(meta_table)
+        fk = _check_ident(fk_col)
+        q = self._clone()
+        if op == "NOT EXISTS":
+            q._wheres.append((
+                f'NOT EXISTS (SELECT 1 FROM "{mt}" WHERE "{mt}"."{fk}" = "{base}"."id" AND "{mt}"."meta_key" = ?)',
+                [key],
+            ))
+        elif op == "EXISTS":
+            q._wheres.append((
+                f'EXISTS (SELECT 1 FROM "{mt}" WHERE "{mt}"."{fk}" = "{base}"."id" AND "{mt}"."meta_key" = ?)',
+                [key],
+            ))
+        elif op == "IN":
+            vals = list(value) if value is not None else []
+            if not vals:
+                q._wheres.append(("1 = 0", []))
+            else:
+                ph = ",".join("?" * len(vals))
+                q._wheres.append((
+                    f'EXISTS (SELECT 1 FROM "{mt}" WHERE "{mt}"."{fk}" = "{base}"."id" '
+                    f'AND "{mt}"."meta_key" = ? AND "{mt}"."meta_value" IN ({ph}))',
+                    [key, *vals],
+                ))
+        else:
+            q._wheres.append((
+                f'EXISTS (SELECT 1 FROM "{mt}" WHERE "{mt}"."{fk}" = "{base}"."id" '
+                f'AND "{mt}"."meta_key" = ? AND "{mt}"."meta_value" {op} ?)',
+                [key, value],
+            ))
+        return q
+
+    def tax_query(
+        self,
+        taxonomy: str,
+        terms: list | tuple | set,
+        *,
+        field: str = "slug",
+        operator: str = "IN",
+    ) -> QuerySet:
+        """Filter rows by taxonomy membership using EXISTS / NOT EXISTS subqueries."""
+        f_col = (field or "slug").strip()
+        if f_col not in _ALLOWED_TAX_FIELDS:
+            raise ValueError(f"Unsupported tax field {field!r}. Valid: {sorted(_ALLOWED_TAX_FIELDS)}")
+        op = (operator or "IN").strip().upper()
+        if op not in _ALLOWED_TAX_OPS:
+            raise ValueError(f"Unsupported tax operator {operator!r}. Valid: {sorted(_ALLOWED_TAX_OPS)}")
+        vals = list(terms or [])
+        q = self._clone()
+        if not vals:
+            if op == "IN":
+                q._wheres.append(("1 = 0", []))
+            return q
+        base = _check_ident(self._model._table)
+        tr = _check_ident(f"{TABLE_PREFIX}term_relationships")
+        tt = _check_ident(f"{TABLE_PREFIX}term_taxonomy")
+        tm = _check_ident(f"{TABLE_PREFIX}terms")
+        ph = ",".join("?" * len(vals))
+        prefix = "NOT " if op == "NOT IN" else ""
+        q._wheres.append((
+            f'{prefix}EXISTS (SELECT 1 FROM "{tr}" '
+            f'INNER JOIN "{tt}" ON "{tt}"."term_taxonomy_id" = "{tr}"."term_taxonomy_id" '
+            f'INNER JOIN "{tm}" ON "{tm}"."term_id" = "{tt}"."term_id" '
+            f'WHERE "{tr}"."object_id" = "{base}"."id" AND "{tt}"."taxonomy" = ? '
+            f'AND "{tm}"."{f_col}" IN ({ph}))',
+            [taxonomy, *vals],
+        ))
+        return q
+
     def order_by(self, *fields: str) -> QuerySet:
         """
         Pass field names; prefix with '-' for DESC.
-          .order_by("name")    → ORDER BY name ASC
-          .order_by("-created")→ ORDER BY created DESC
+          .order_by("name")    → ORDER BY "tbl"."name" ASC
+          .order_by("-created")→ ORDER BY "tbl"."created" DESC
         """
         q = self._clone()
+        tbl = _check_ident(self._model._table)
         for f in fields:
             if f.startswith("-"):
-                q._order.append(f'"{_check_ident(f[1:])}" DESC')
+                q._order.append(f'"{tbl}"."{_check_ident(f[1:])}" DESC')
             else:
-                q._order.append(f'"{_check_ident(f)}" ASC')
+                q._order.append(f'"{tbl}"."{_check_ident(f)}" ASC')
         return q
 
     def limit(self, n: int) -> QuerySet:
@@ -566,7 +751,11 @@ class QuerySet:
 
     def count(self) -> int:
         where_sql, params = self._merge_wheres(self._wheres)
-        sql = f"SELECT COUNT(*) FROM {self._model._table}"
+        tbl = _check_ident(self._model._table)
+        count_expr = f'COUNT(DISTINCT "{tbl}"."id")' if (self._joins or self._distinct) else "COUNT(*)"
+        sql = f'SELECT {count_expr} FROM "{tbl}"'
+        if self._joins:
+            sql += " " + " ".join(self._joins)
         if where_sql:
             sql += f" WHERE {where_sql}"
         row = self._execute(sql, params).fetchone()
@@ -611,9 +800,13 @@ class QuerySet:
 
     def values(self, *fields: str) -> list[dict]:
         """Return list of dicts with only the requested fields."""
-        cols = ", ".join(f'"{_check_ident(f)}"' for f in fields) if fields else "*"
+        tbl = _check_ident(self._model._table)
+        cols = ", ".join(f'"{tbl}"."{_check_ident(f)}"' for f in fields) if fields else f'"{tbl}".*'
         where_sql, params = self._merge_wheres(self._wheres)
-        sql = f"SELECT {cols} FROM {self._model._table}"
+        distinct_sql = "DISTINCT " if self._distinct else ""
+        sql = f'SELECT {distinct_sql}{cols} FROM "{tbl}"'
+        if self._joins:
+            sql += " " + " ".join(self._joins)
         if where_sql:
             sql += f" WHERE {where_sql}"
         if self._order:
@@ -639,8 +832,12 @@ class QuerySet:
     # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _select_sql(self) -> tuple[str, list]:
+        tbl = _check_ident(self._model._table)
         where_sql, params = self._merge_wheres(self._wheres)
-        sql = f"SELECT * FROM {self._model._table}"
+        distinct_sql = "DISTINCT " if self._distinct else ""
+        sql = f'SELECT {distinct_sql}"{tbl}".* FROM "{tbl}"'
+        if self._joins:
+            sql += " " + " ".join(self._joins)
         if where_sql:
             sql += f" WHERE {where_sql}"
         if self._order:

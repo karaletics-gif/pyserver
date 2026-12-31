@@ -168,49 +168,86 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
         search = request.query_string.get("s", "").strip()
         cat_filter = request.query_string.get("category", "").strip()
         author_filter = request.query_string.get("author", "").strip()
+        month_filter = request.query_string.get("m", "").strip()
+        if not (len(month_filter) == 6 and month_filter.isdigit()):
+            month_filter = ""
         try:
             paged = max(1, int(request.query_string.get("paged", "1")))
         except ValueError:
             paged = 1
 
-        if post_type == "page":
-            tree = get_page_tree()
-            all_of_type = [p for p, _d in tree]
-            depths = {p.id: d for p, d in tree}
-        else:
-            all_of_type = QuerySet(Post).filter(content_type=post_type).order_by("-created_at").all()
-            depths = {}
-        if cat_filter and post_type == "post":
-            from cms.taxonomy.service import get_objects_in_term
-            matched, _, _ = get_objects_in_term("category", cat_filter, post_type="post", status=None, per_page=10000)
-            allowed_ids = {m.id for m in matched}
-            all_of_type = [p for p in all_of_type if p.id in allowed_ids]
+        from database.orm import Q, get_connection
         others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
+        base_qs = QuerySet(Post).filter(content_type=post_type)
         if not can(request.user, others_cap):
-            all_of_type = [p for p in all_of_type if p.author_id == request.user.id]
+            base_qs = base_qs.filter(author_id=request.user.id)
         if author_filter.isdigit():
-            aid = int(author_filter)
-            all_of_type = [p for p in all_of_type if p.author_id == aid]
+            base_qs = base_qs.filter(author_id=int(author_filter))
+        if cat_filter and post_type == "post":
+            base_qs = base_qs.tax_query("category", [cat_filter], field="slug")
+
+        # Distinct Month/Year options via SQL (compatible with SQLite & MySQL)
+        import calendar
+        tbl = Post._table
+        ym_where, ym_params = base_qs._merge_wheres(base_qs._wheres)
+        conn = get_connection()
+        ym_sql = f'SELECT DISTINCT SUBSTR("{tbl}"."created_at", 1, 7) AS ym FROM "{tbl}"'
+        if ym_where:
+            ym_sql += f" WHERE {ym_where}"
+        ym_sql += " ORDER BY ym DESC"
+        months = []
+        for mr in conn.execute(ym_sql, ym_params).fetchall():
+            ym = (mr[0] or "")[:7]
+            if len(ym) == 7 and ym[:4].isdigit() and ym[5:7].isdigit() and 1 <= int(ym[5:7]) <= 12:
+                months.append({
+                    "value": f"{ym[:4]}{ym[5:7]}",
+                    "label": f"{calendar.month_name[int(ym[5:7])]} {ym[:4]}",
+                })
+
+        if month_filter:
+            base_qs = base_qs.filter(created_at__like=f"{month_filter[:4]}-{month_filter[4:]}%")
+
+        # Single SQL GROUP BY query for status tab counts
+        cnt_where, cnt_params = base_qs._merge_wheres(base_qs._wheres)
+        cnt_sql = f'SELECT "{tbl}"."status", COUNT(*) FROM "{tbl}"'
+        if cnt_where:
+            cnt_sql += f" WHERE {cnt_where}"
+        cnt_sql += f' GROUP BY "{tbl}"."status"'
         counts = {
-            "": sum(1 for p in all_of_type if p.status != "trash"),
-            "published": sum(1 for p in all_of_type if p.status == "published"),
-            "draft": sum(1 for p in all_of_type if p.status == "draft"),
-            "pending": sum(1 for p in all_of_type if p.status == "pending"),
-            "private": sum(1 for p in all_of_type if p.status == "private"),
-            "future": sum(1 for p in all_of_type if p.status == "future"),
-            "archived": sum(1 for p in all_of_type if p.status == "archived"),
-            "trash": sum(1 for p in all_of_type if p.status == "trash"),
+            "": 0, "published": 0, "draft": 0, "pending": 0,
+            "private": 0, "future": 0, "archived": 0, "trash": 0,
         }
-        if status:
-            rows = [p for p in all_of_type if p.status == status]
-        else:
-            rows = [p for p in all_of_type if p.status != "trash"]
+        for sr in conn.execute(cnt_sql, cnt_params).fetchall():
+            st_key, st_cnt = sr[0], int(sr[1] or 0)
+            if st_key in counts:
+                counts[st_key] = st_cnt
+            if st_key != "trash":
+                counts[""] += st_cnt
+
+        rows_qs = base_qs.filter(status=status) if status else base_qs.exclude(status="trash")
         if search:
-            needle = search.lower()
-            rows = [p for p in rows if needle in p.title.lower() or needle in (p.body or "").lower()]
-        total = len(rows)
-        pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
-        rows = rows[(paged - 1) * PER_PAGE: paged * PER_PAGE]
+            pat = f"%{search}%"
+            rows_qs = rows_qs.filter(Q(title__like=pat) | Q(body__like=pat))
+
+        depths: dict[int, int] = {}
+        if post_type == "page" and not (status or search or month_filter or author_filter):
+            tree = get_page_tree()
+            if not can(request.user, others_cap):
+                tree = [(p, d) for p, d in tree if p.author_id == request.user.id]
+            tree = [(p, d) for p, d in tree if p.status != "trash"]
+            depths = {p.id: d for p, d in tree}
+            total = len(tree)
+            pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+            rows = [p for p, _d in tree[(paged - 1) * PER_PAGE: paged * PER_PAGE]]
+        else:
+            total = rows_qs.count()
+            pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+            rows = (
+                rows_qs.order_by("-created_at", "-id")
+                .limit(PER_PAGE)
+                .offset((paged - 1) * PER_PAGE)
+                .all()
+            )
 
         authors_list = QuerySet(User).order_by("name").all()
         authors = {u.id: u.name for u in authors_list}
@@ -253,10 +290,11 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             list_title=label, post_type=post_type, entries=entries, search=search,
             total=total, status=status, status_links=status_links,
             categories=categories, cat_filter=cat_filter,
+            months=months, month_filter=month_filter,
             authors_list=authors_list, author_filter=author_filter,
             paged=paged, pages=pages,
-            prev_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, paged=paged - 1) if paged > 1 else "",
-            next_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, paged=paged + 1) if paged < pages else "",
+            prev_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, m=month_filter, paged=paged - 1) if paged > 1 else "",
+            next_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, m=month_filter, paged=paged + 1) if paged < pages else "",
             new_url=type_urls(post_type)[1],
             new_label=f"Add {config_type['singular']}",
             can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
@@ -360,9 +398,13 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
         )
         custom_fields = get_meta("post", item.id) if item else {}
         revs = get_revisions(item.id) if item else []
+        others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
+        can_edit_others = can(request.user, others_cap)
+        authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
         return page(
             request, "post_edit.html", type_key(post_type), sub, item=item, form=form,
             error=error, can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
+            can_edit_others=can_edit_others, authors_list=authors_list,
             post_type=post_type, type_singular=config_type["singular"],
             media_items=media_items,
             featured_id=get_featured_image_id(item.id) if item else None,
@@ -399,10 +441,16 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             final_status = selected_status
         else:
             final_status = "draft"
+        chosen_author_id = request.user.id
+        others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
+        raw_aid = form.get("author_id", "").strip()
+        if can(request.user, others_cap) and raw_aid.isdigit():
+            if QuerySet(User).filter(id=int(raw_aid)).exists():
+                chosen_author_id = int(raw_aid)
         try:
             if post_type == "page":
                 created = create_page(
-                    title, sanitize_for_user(form.get("body", "").strip(), request.user), request.user.id,
+                    title, sanitize_for_user(form.get("body", "").strip(), request.user), chosen_author_id,
                     slug=form.get("slug", "").strip() or None,
                     status=final_status,
                     meta_title=form.get("meta_title", "").strip(),
@@ -418,7 +466,7 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
                     title=title, body=sanitize_for_user(form.get("body", "").strip(), request.user),
                     excerpt=sanitize_for_user(form.get("excerpt", "").strip(), request.user),
                     slug=unique_slug(form.get("slug", "").strip() or title, table="posts"),
-                    content_type=post_type, author_id=request.user.id,
+                    content_type=post_type, author_id=chosen_author_id,
                     status=final_status,
                     meta_title=form.get("meta_title", "").strip(),
                     meta_desc=form.get("meta_desc", "").strip(),
@@ -521,6 +569,15 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
                 fresh = QuerySet(Post).get(id=item.id)
                 fresh.comment_status = "open" if form.get("comment_status") == "open" else "closed"
                 fresh.save()
+            others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
+            raw_aid = form.get("author_id", "").strip()
+            if can(request.user, others_cap) and raw_aid.isdigit():
+                new_aid = int(raw_aid)
+                if QuerySet(User).filter(id=new_aid).exists():
+                    fresh = QuerySet(Post).get(id=item.id)
+                    if fresh.author_id != new_aid:
+                        fresh.author_id = new_aid
+                        fresh.save()
             return flash_redirect(url("post", post=item.id), f"{types[post_type]['singular']} updated.", "ok")
         except (ValidationError, ValueError) as exc:
             return _editor(request, post_type, item, form, str(exc), "all")
