@@ -57,6 +57,7 @@ def _require_cap(request, capability: str) -> Response | None:
 
 
 def _post_to_dict(post) -> dict:
+    from cms.content.service import get_featured_image_url, get_sticky_post_ids
     from cms.taxonomy.service import get_object_terms
     cats = [
         {"id": t["term_id"], "name": t["name"], "slug": t["slug"]}
@@ -67,19 +68,24 @@ def _post_to_dict(post) -> dict:
         for t in get_object_terms(post.id, "post_tag")
     ]
     return {
-        "id":           post.id,
-        "title":        post.title,
-        "slug":         post.slug,
-        "excerpt":      post.display_excerpt,
-        "status":       post.status,
-        "author_id":    post.author_id,
-        "views":        post.views,
-        "revision":     post.revision,
-        "categories":   cats,
-        "tags":         tags,
-        "published_at": post.published_at,
-        "created_at":   post.created_at,
-        "updated_at":   post.updated_at,
+        "id":                 post.id,
+        "title":              post.title,
+        "slug":               post.slug,
+        "excerpt":            post.display_excerpt,
+        "status":             post.status,
+        "author_id":          post.author_id,
+        "views":              post.views,
+        "revision":           post.revision,
+        "sticky":             post.id in set(get_sticky_post_ids()),
+        "protected":          bool(post.post_password),
+        "post_parent":        post.post_parent or 0,
+        "menu_order":         post.menu_order or 0,
+        "featured_image_url": get_featured_image_url(post.id),
+        "categories":         cats,
+        "tags":               tags,
+        "published_at":       post.published_at,
+        "created_at":         post.created_at,
+        "updated_at":         post.updated_at,
     }
 
 
@@ -158,7 +164,7 @@ def register_api_routes(router: Router, loader=None) -> None:
 
         if request.is_authenticated and can(request.user, "write_post"):
             status_param = request.query_string.get("status", "published")
-            if status_param in ("draft", "published", "archived", "all"):
+            if status_param in ("draft", "published", "pending", "private", "future", "trash", "archived", "all"):
                 status = status_param if status_param != "all" else None
 
         cat_slug = request.query_string.get("category", "").strip()
@@ -187,6 +193,168 @@ def register_api_routes(router: Router, loader=None) -> None:
             "per_page": per_page,
             "pages":    (total + per_page - 1) // per_page,
         })
+
+    # ── Single post sub-resources (registered before /api/posts/<slug>) ──────
+
+    @router.post("/api/posts/<slug>/trash")
+    def api_trash_post(request: Request, slug: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        from cms.content.service import trash_post
+        try:
+            post = get_post_by_slug(slug)
+        except NotFoundError:
+            return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
+        if not can(request.user, "delete_post", post):
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        post = trash_post(post.id, changed_by=request.user.id)
+        return Response.json({"data": _post_to_dict(post)})
+
+    @router.post("/api/posts/<slug>/restore")
+    def api_restore_post(request: Request, slug: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        from cms.content.service import restore_post
+        try:
+            post = get_post_by_slug(slug)
+        except NotFoundError:
+            return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
+        if not can(request.user, "delete_post", post):
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        post = restore_post(post.id, changed_by=request.user.id)
+        return Response.json({"data": _post_to_dict(post)})
+
+    @router.get("/api/posts/<slug>/revisions")
+    def api_post_revisions(request: Request, slug: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        from cms.content.service import get_revisions
+        try:
+            post = get_post_by_slug(slug)
+        except NotFoundError:
+            return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
+        if not can(request.user, "edit_post", post):
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        revs = get_revisions(post.id)
+        return Response.json({"data": [
+            {"revision": r.revision, "title": r.title, "body": r.body,
+             "status": r.status, "changed_by": r.changed_by,
+             "change_note": r.change_note, "created_at": r.created_at}
+            for r in revs
+        ], "total": len(revs)})
+
+    @router.route("/api/posts/<slug>/autosaves", methods=["GET", "POST"])
+    def api_post_autosaves(request: Request, slug: str) -> Response:
+        if err := _require_auth(request):
+            return err
+        from cms.content.service import get_latest_autosave, save_autosave
+        try:
+            post = get_post_by_slug(slug)
+        except NotFoundError:
+            return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
+        if not can(request.user, "edit_post", post):
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        if request.method == "POST":
+            raw = request.json
+            if not isinstance(raw, dict):
+                return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            snap = save_autosave(
+                post.id, request.user.id,
+                raw.get("title", post.title) if isinstance(raw.get("title"), str) else post.title,
+                raw.get("body", post.body) if isinstance(raw.get("body"), str) else post.body,
+                raw.get("excerpt", post.excerpt or "") if isinstance(raw.get("excerpt"), str) else "",
+            )
+            return Response.json({"data": {"title": snap.title, "body": snap.body, "saved_at": snap.updated_at}}, status=201)
+        snap = get_latest_autosave(post.id, request.user.id)
+        if not snap:
+            return Response.json({"data": None})
+        return Response.json({"data": {"title": snap.title, "body": snap.body, "saved_at": snap.updated_at}})
+
+    # ── Pages API ─────────────────────────────────────────────────────────────
+
+    @router.route("/api/pages", methods=["GET", "POST"])
+    def api_pages_collection(request: Request) -> Response:
+        from cms.content.service import create_page, get_page_tree
+        if request.method == "POST":
+            if err := _require_auth(request):
+                return err
+            if err := _require_cap(request, "edit_pages"):
+                return err
+            raw = request.json
+            if not isinstance(raw, dict):
+                return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            title = raw.get("title")
+            if not isinstance(title, str) or not title.strip():
+                return _json_err("'title' is required.", "VALIDATION_ERROR")
+            st = raw.get("status", "draft")
+            if st in ("published", "private", "future") and not can(request.user, "publish_pages"):
+                st = "draft"
+            try:
+                pg = create_page(
+                    title, raw.get("body", "") if isinstance(raw.get("body", ""), str) else "",
+                    request.user.id,
+                    slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
+                    status=st,
+                    post_password=raw.get("post_password", "") if isinstance(raw.get("post_password", ""), str) else "",
+                    post_parent=int(raw.get("post_parent", 0) or 0),
+                    menu_order=int(raw.get("menu_order", 0) or 0),
+                    scheduled_at=raw.get("scheduled_at") if isinstance(raw.get("scheduled_at"), str) else None,
+                )
+                return Response.json({"data": _post_to_dict_full(pg)}, status=201)
+            except (ValueError, ValidationError) as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR")
+        status = "published"
+        if request.is_authenticated and can(request.user, "edit_pages"):
+            sp = request.query_string.get("status", "published")
+            if sp in ("published", "draft", "pending", "private", "future", "trash", "all"):
+                status = None if sp == "all" else sp
+        tree = get_page_tree(status=status)
+        return Response.json({
+            "data": [{**_post_to_dict(p), "depth": d} for p, d in tree],
+            "total": len(tree),
+        })
+
+    @router.route("/api/pages/<slug>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_page_resource(request: Request, slug: str) -> Response:
+        from cms.content.service import get_page_by_slug, update_page
+        try:
+            pg = get_page_by_slug(slug)
+        except NotFoundError:
+            return _json_err(f"Page '{slug}' not found.", "NOT_FOUND", 404)
+        if request.method == "GET":
+            if not pg.is_published and not can(request.user, "read_post", pg):
+                return _json_err("Page not found.", "NOT_FOUND", 404)
+            return Response.json({"data": _post_to_dict_full(pg)})
+        if err := _require_auth(request):
+            return err
+        if request.method == "DELETE":
+            if not can(request.user, "delete_post", pg):
+                return _json_err("Forbidden.", "FORBIDDEN", 403)
+            delete_post(pg.id)
+            return Response.json({"deleted": True, "slug": slug})
+        if not can(request.user, "edit_post", pg):
+            return _json_err("Forbidden.", "FORBIDDEN", 403)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        new_st = raw.get("status")
+        if new_st is not None and new_st != pg.status and not can(request.user, "publish_post", pg):
+            return _json_err("Requires publish_pages capability.", "FORBIDDEN", 403)
+        try:
+            pg = update_page(
+                pg.id, changed_by=request.user.id,
+                title=raw.get("title") if isinstance(raw.get("title"), str) else None,
+                body=raw.get("body") if isinstance(raw.get("body"), str) else None,
+                slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
+                status=new_st,
+                post_password=raw.get("post_password") if isinstance(raw.get("post_password"), str) else None,
+                post_parent=int(raw["post_parent"]) if "post_parent" in raw and raw["post_parent"] is not None else None,
+                menu_order=int(raw["menu_order"]) if "menu_order" in raw and raw["menu_order"] is not None else None,
+                scheduled_at=raw.get("scheduled_at") if isinstance(raw.get("scheduled_at"), str) else None,
+            )
+            return Response.json({"data": _post_to_dict_full(pg)})
+        except (ValueError, ValidationError) as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR")
 
     # ── Single post ───────────────────────────────────────────────────────────
 
@@ -246,7 +414,12 @@ def register_api_routes(router: Router, loader=None) -> None:
                 status     = status,
                 meta_title = body.get("meta_title", "") if isinstance(body.get("meta_title", ""), str) else "",
                 meta_desc  = body.get("meta_desc",  "") if isinstance(body.get("meta_desc",  ""), str) else "",
+                post_password = body.get("post_password", "") if isinstance(body.get("post_password", ""), str) else "",
+                scheduled_at  = body.get("scheduled_at") if isinstance(body.get("scheduled_at"), str) else None,
             )
+            from cms.content.service import set_post_sticky
+            if body.get("sticky") is True and can(request.user, "publish_post"):
+                set_post_sticky(post.id, True)
             from cms.taxonomy.service import set_object_terms
             if isinstance(body.get("categories"), list):
                 set_object_terms(post.id, "category", body["categories"], create_missing=False)
@@ -298,8 +471,13 @@ def register_api_routes(router: Router, loader=None) -> None:
                 meta_title  = body.get("meta_title") if isinstance(body.get("meta_title"), str) else None,
                 meta_desc   = body.get("meta_desc") if isinstance(body.get("meta_desc"), str) else None,
                 status      = new_status,
+                post_password = body.get("post_password") if isinstance(body.get("post_password"), str) else None,
+                scheduled_at  = body.get("scheduled_at") if isinstance(body.get("scheduled_at"), str) else None,
                 change_note = body.get("change_note", "API update") if isinstance(body.get("change_note"), str) else "API update",
             )
+            from cms.content.service import set_post_sticky
+            if isinstance(body.get("sticky"), bool) and can(request.user, "publish_post", post):
+                set_post_sticky(post.id, body["sticky"])
             from cms.taxonomy.service import set_object_terms
             if isinstance(body.get("categories"), list):
                 set_object_terms(post.id, "category", body["categories"], create_missing=False)

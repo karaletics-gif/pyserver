@@ -64,10 +64,14 @@ from cms.settings.model  import Setting
 from cms.content.models  import Post
 from database.py_schema import Comment
 from cms.content.service import (
-    list_posts, get_post_by_slug, get_page_by_slug,
+    list_posts, get_post_by_slug, get_page_by_slug, get_page_by_path,
     get_revisions, create_post, update_post,
-    delete_post as svc_delete_post,
-    restore_revision, NotFoundError, ValidationError,
+    delete_post as svc_delete_post, trash_post as svc_trash_post,
+    restore_post as svc_restore_post, restore_revision,
+    diff_revisions, save_autosave, verify_post_password,
+    get_featured_image_id, get_featured_image_url, set_featured_image,
+    get_page_template, get_sticky_post_ids, set_post_sticky,
+    publish_due_scheduled_posts, NotFoundError, ValidationError,
 )
 from database.orm import QuerySet, get_connection
 
@@ -150,11 +154,14 @@ def theme_asset(request: Request, slug: str, filename: str) -> Response:
 
 @router.get("/")
 def home(request: Request) -> Response:
+    publish_due_scheduled_posts()
     per_page = 6
-    posts, total = list_posts(status="published", per_page=per_page)
+    posts, total = list_posts(status="published", per_page=per_page, sticky_first=True)
     pages = (total + per_page - 1) // per_page if total else 0
     html = theme_render("index", request, {
         "posts": posts, "total_posts": total,
+        "featured_images": {p.id: get_featured_image_url(p.id) for p in posts},
+        "sticky_ids": set(get_sticky_post_ids()),
         "current_page": 1, "per_page": per_page, "total_pages": pages,
         "prev_page": None, "next_page": 2 if pages > 1 else None,
     })
@@ -164,6 +171,7 @@ def home(request: Request) -> Response:
 
 @router.get("/posts")
 def post_list(request: Request) -> Response:
+    publish_due_scheduled_posts()
     try:
         page = max(1, int(request.query_string.get("page", "1")))
     except ValueError:
@@ -172,10 +180,12 @@ def post_list(request: Request) -> Response:
         per_page = max(1, min(100, int(Setting.get_value("posts_per_page", "10"))))
     except (TypeError, ValueError):
         per_page = 10
-    posts, total = list_posts(status="published", page=page, per_page=per_page)
+    posts, total = list_posts(status="published", page=page, per_page=per_page, sticky_first=True)
     pages = (total + per_page - 1) // per_page if total else 0
     html  = theme_render("index", request, {
         "posts": posts, "total_posts": total,
+        "featured_images": {p.id: get_featured_image_url(p.id) for p in posts},
+        "sticky_ids": set(get_sticky_post_ids()),
         "current_page": page, "per_page": per_page, "total_pages": pages,
         "show_hero": False,
         "prev_page": page - 1 if page > 1 else None,
@@ -218,6 +228,7 @@ def _editor_ctx(request, post=None, editing=False, error=None,
         if (editing and post and post.id) else ""
     )
     revisions = get_revisions(post.id) if (editing and post and post.id) else []
+    media_items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
     return {
         "post": post, "editing": editing, "revisions": revisions,
         "can_publish": can(request.user, "publish_post"),
@@ -227,7 +238,53 @@ def _editor_ctx(request, post=None, editing=False, error=None,
         "all_categories": all_cats,
         "selected_cat_ids": selected_cat_ids,
         "post_tags_csv": post_tags_csv,
+        "media_items": media_items,
+        "featured_id": get_featured_image_id(post.id) if (editing and post and post.id) else None,
+        "is_sticky": (post.id in set(get_sticky_post_ids())) if (editing and post and post.id) else False,
     }
+
+
+def _pw_cookie_name(post_id: int) -> str:
+    return f"pypw_{post_id}"
+
+
+def _pw_cookie_value(post: Post) -> str:
+    import hashlib, hmac
+    key = (config.SECRET_KEY or "pyserver-post-pw-dev-key").encode("utf-8")
+    return hmac.new(key, f"{post.id}:{post.post_password}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _is_post_unlocked(request: Request, post: Post) -> bool:
+    if not post.post_password:
+        return True
+    if request.user and can(request.user, "edit_post", post):
+        return True
+    cname = _pw_cookie_name(post.id)
+    raw = request.header("Cookie", "")
+    for part in raw.split(";"):
+        part = part.strip()
+        if part.startswith(f"{cname}="):
+            import hmac
+            return hmac.compare_digest(part[len(cname) + 1:], _pw_cookie_value(post))
+    return False
+
+
+def _pw_gate_html(request: Request, post: Post, unlock_url: str, error: str = "") -> str:
+    err = f"<p style='color:#a12626'>{error}</p>" if error else ""
+    csrf = csrf_token_for(request)
+    return theme_render("page", request, {
+        "page": None, "post": None,
+        "page_title": f"Protected: {post.title}",
+        "page_message": "",
+        "password_form_html": (
+            f"{err}<form method='POST' action='{unlock_url}' style='margin:16px 0'>"
+            f"<input type='hidden' name='_csrf' value='{csrf}'>"
+            f"<label>This content is password protected. Enter the password:</label>"
+            f"<div style='display:flex;gap:8px;margin-top:8px'>"
+            f"<input type='password' name='post_password' required style='padding:8px;flex:1'>"
+            f"<button type='submit'>Unlock</button></div></form>"
+        ),
+    })
 
 
 def _apply_post_terms_from_request(request: Request, post_id: int) -> None:
@@ -251,15 +308,31 @@ def new_post(request: Request) -> Response:
     title  = request.form.get("title", "").strip()
     body   = request.form.get("body",  "").strip()
     try:
-        status = "published" if action == "publish" and can(request.user,"publish_post") else "draft"
+        sel_status = request.form.get("status", "")
+        can_pub = can(request.user, "publish_post")
+        if action == "publish" and can_pub:
+            status = "published"
+        elif sel_status in ("pending", "draft"):
+            status = sel_status
+        elif sel_status in ("published", "private", "future") and can_pub:
+            status = sel_status
+        else:
+            status = "draft"
         post   = create_post(
             title=title, body=body, author_id=request.user.id,
-            slug       = request.form.get("slug","").strip() or None,
-            excerpt    = request.form.get("excerpt","").strip(),
-            status     = status,
-            meta_title = request.form.get("meta_title","").strip(),
-            meta_desc  = request.form.get("meta_desc","").strip(),
+            slug          = request.form.get("slug","").strip() or None,
+            excerpt       = request.form.get("excerpt","").strip(),
+            status        = status,
+            meta_title    = request.form.get("meta_title","").strip(),
+            meta_desc     = request.form.get("meta_desc","").strip(),
+            post_password = request.form.get("post_password", ""),
+            scheduled_at  = request.form.get("scheduled_at", "").strip() or None,
         )
+        raw_fi = request.form.get("featured_image_id", "").strip()
+        if raw_fi.isdigit():
+            set_featured_image(post.id, int(raw_fi))
+        if request.form.get("sticky") == "1" and can_pub:
+            set_post_sticky(post.id, True)
         _apply_post_terms_from_request(request, post.id)
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:
@@ -289,24 +362,37 @@ def edit_post(request: Request, slug: str) -> Response:
 
     action = request.form.get("action", "save")
     new_status = None
-    if action == "publish" and can(request.user, "publish_post", post):
+    sel_status = request.form.get("status", "")
+    can_pub = can(request.user, "publish_post", post)
+    if action == "publish" and can_pub:
         new_status = "published"
-    elif action in ("unpublish", "draft") and can(request.user, "publish_post", post):
+    elif action in ("unpublish", "draft") and can_pub:
         new_status = "draft"
+    elif sel_status in ("pending", "draft"):
+        new_status = sel_status
+    elif sel_status in ("published", "private", "future", "archived") and can_pub:
+        new_status = sel_status
     submitted_title = request.form.get("title", "").strip()
     submitted_body  = request.form.get("body", "").strip()
     try:
         post = update_post(
             post.id, changed_by=request.user.id,
-            title      = submitted_title or None,
-            body       = submitted_body or None,
-            slug       = request.form.get("slug", "").strip() or None,
-            excerpt    = request.form.get("excerpt","").strip(),
-            meta_title = request.form.get("meta_title","").strip(),
-            meta_desc  = request.form.get("meta_desc","").strip(),
-            status     = new_status,
-            change_note= f"Edited ({action})",
+            title         = submitted_title or None,
+            body          = submitted_body or None,
+            slug          = request.form.get("slug", "").strip() or None,
+            excerpt       = request.form.get("excerpt","").strip(),
+            meta_title    = request.form.get("meta_title","").strip(),
+            meta_desc     = request.form.get("meta_desc","").strip(),
+            post_password = request.form.get("post_password") if "post_password" in request.form else None,
+            scheduled_at  = request.form.get("scheduled_at", "").strip() or None,
+            status        = new_status,
+            change_note   = f"Edited ({action})",
         )
+        if "featured_image_id" in request.form:
+            raw_fi = request.form.get("featured_image_id", "").strip()
+            set_featured_image(post.id, int(raw_fi) if raw_fi.isdigit() else None)
+        if can_pub and "lifecycle_present" in request.form:
+            set_post_sticky(post.id, request.form.get("sticky") == "1")
         _apply_post_terms_from_request(request, post.id)
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:
@@ -341,22 +427,103 @@ def restore_revision_route(request: Request, slug: str) -> Response:
     except Exception as exc:
         return _redirect_with_flash(f"/posts/{slug}/edit", f"Could not restore revision: {exc}", "err")
 
+@router.post("/posts/<slug>/trash")
+@require_capability("delete_posts")
+def trash_post_route(request: Request, slug: str) -> Response:
+    try:
+        post = get_post_by_slug(slug)
+        if not can(request.user, "delete_post", post):
+            return Response.html("<h1>403 – Forbidden</h1>", status=403)
+        svc_trash_post(post.id, changed_by=request.user.id)
+        return _redirect_with_flash("/py-admin/edit.py?post_status=trash", "Post moved to Trash.")
+    except NotFoundError:
+        return _redirect_with_flash("/dashboard", "Post not found.", "err")
+
+@router.post("/posts/<slug>/autosave")
+@require_capability("write_post")
+def autosave_post_route(request: Request, slug: str) -> Response:
+    try:
+        post = get_post_by_slug(slug)
+    except NotFoundError:
+        return Response.json({"ok": False, "error": "Post not found."}, status=404)
+    if not can(request.user, "edit_post", post):
+        return Response.json({"ok": False, "error": "Forbidden."}, status=403)
+    raw = request.json if isinstance(request.json, dict) else request.form
+    snap = save_autosave(
+        post.id, request.user.id,
+        str(raw.get("title", post.title)),
+        str(raw.get("body", post.body)),
+        str(raw.get("excerpt", post.excerpt or "")),
+    )
+    return Response.json({"ok": True, "saved_at": snap.updated_at})
+
+@router.get("/posts/<slug>/revisions")
+@require_capability("write_post")
+def revision_diff_page(request: Request, slug: str) -> Response:
+    try:
+        post = get_post_by_slug(slug)
+    except NotFoundError:
+        return Response.not_found()
+    if not can(request.user, "edit_post", post):
+        return Response.html("<h1>403 – Forbidden</h1>", status=403)
+    revs = get_revisions(post.id)
+    diff_data = None
+    if len(revs) >= 2:
+        try:
+            to_r = int(request.query_string.get("to", str(revs[0].revision)))
+            from_r = int(request.query_string.get("from", str(revs[1].revision)))
+            diff_data = diff_revisions(post.id, from_r, to_r)
+        except (ValueError, NotFoundError):
+            diff_data = None
+    return Response.html(admin_render("admin/revision_diff.html", request, {
+        "menu": [], "bar_left": [], "bar_right": [], "section": "posts", "comment_count": 0,
+        "post": post, "revisions": revs, "diff_data": diff_data,
+    }))
+
+@router.post("/posts/<slug>/unlock")
+def unlock_post_route(request: Request, slug: str) -> Response:
+    try:
+        post = get_post_by_slug(slug)
+    except NotFoundError:
+        return Response.not_found()
+    if verify_post_password(post, request.form.get("post_password", "")):
+        resp = Response.redirect(f"/posts/{post.slug}")
+        resp.set_cookie(f"{_pw_cookie_name(post.id)}={_pw_cookie_value(post)}; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax")
+        return resp
+    return Response.html(_pw_gate_html(request, post, f"/posts/{post.slug}/unlock", "Incorrect password."), status=403)
+
+@router.post("/pages/<slug>/unlock")
+def unlock_page_route(request: Request, slug: str) -> Response:
+    try:
+        page = get_page_by_slug(slug)
+    except NotFoundError:
+        return Response.not_found()
+    if verify_post_password(page, request.form.get("post_password", "")):
+        resp = Response.redirect(f"/pages/{page.slug}")
+        resp.set_cookie(f"{_pw_cookie_name(page.id)}={_pw_cookie_value(page)}; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax")
+        return resp
+    return Response.html(_pw_gate_html(request, page, f"/pages/{page.slug}/unlock", "Incorrect password."), status=403)
+
 # ── Post / page view (must come after specific routes) ───────────────────────
 
 @router.get("/posts/<slug>")
 def single_post(request: Request, slug: str) -> Response:
+    publish_due_scheduled_posts()
     try:
         post = get_post_by_slug(slug)
         if not post.is_published:
             if not request.is_authenticated:
                 return Response.redirect("/login")
-            if not can(request.user, "write_post") and post.author_id != request.user.id:
+            if not can(request.user, "read_post", post):
                 return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
-        else:
+        elif request.query_string.get("preview") != "true":
             post.increment_views()
+        if not _is_post_unlocked(request, post):
+            return Response.html(_pw_gate_html(request, post, f"/posts/{post.slug}/unlock"), status=401)
         from cms.taxonomy.service import get_object_terms
         html = theme_render("single", request, {
             "post": post,
+            "featured_image_url": get_featured_image_url(post.id),
             "post_categories": get_object_terms(post.id, "category"),
             "post_tags": get_object_terms(post.id, "post_tag"),
         })
@@ -424,13 +591,21 @@ def custom_type_view(request: Request, post_type: str, slug: str) -> Response:
         return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
     return Response.html(theme_render("single", request, {"post": item}))
 
-@router.get("/pages/<slug>")
-def cms_page(request: Request, slug: str) -> Response:
+@router.get("/pages/<path:slug_path>")
+def cms_page(request: Request, slug_path: str) -> Response:
+    publish_due_scheduled_posts()
     try:
-        page = get_page_by_slug(slug)
-        if not page.is_published and not can(request.user, "write_post"):
+        page = get_page_by_path(slug_path)
+        if not page.is_published and not can(request.user, "read_post", page):
             return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
-        html = theme_render("page", request, {"page": page})
+        if not _is_post_unlocked(request, page):
+            return Response.html(_pw_gate_html(request, page, f"/pages/{page.slug}/unlock"), status=401)
+        custom_tpl = get_page_template(page.id)
+        tpl = custom_tpl if (custom_tpl and loader.active.has_template(custom_tpl)) else "page"
+        html = theme_render(tpl, request, {
+            "page": page,
+            "featured_image_url": get_featured_image_url(page.id),
+        })
         return Response.html(html)
     except NotFoundError:
         html = theme_render("404", request, {"page_title": "Page Not Found"})

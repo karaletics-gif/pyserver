@@ -173,6 +173,7 @@ def _post_migrations(mysql: bool) -> dict[str, str]:
         "post_modified_gmt": "VARCHAR(32) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "post_content_filtered": text, "guid": "VARCHAR(255) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "menu_order": integer, "post_type": "VARCHAR(32) NULL" if mysql else "TEXT NOT NULL DEFAULT 'post'",
+        "post_parent": integer,
         "post_mime_type": "VARCHAR(100) NULL" if mysql else "TEXT NOT NULL DEFAULT ''",
         "comment_count": integer,
         "title": nullable_text, "slug": "VARCHAR(191) NULL" if mysql else "TEXT",

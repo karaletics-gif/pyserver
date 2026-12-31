@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 15/15 Suites Passing)
+## Test Suite Status (All Green — 16/16 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -22,6 +22,25 @@
 | **Phase 0 Smoke** | **`python tests/smoke_phase0.py`** | **PASS (`0`, 40/40 checks)** |
 | **Phase 1.1 Roles & Users Smoke** | **`python tests/smoke_phase1_roles_users.py`** | **PASS (`0`)** |
 | **Phase 1.2 Taxonomies Smoke** | **`python tests/smoke_phase1_taxonomies.py`** | **PASS (`0`)** |
+| **Phase 1.3 Lifecycle Smoke** | **`python tests/smoke_phase1_lifecycle.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.3 — Full Content Lifecycle & Editorial Workflow)
+
+- [x] Full post/page statuses (`draft`, `published`, `pending`, `private`, `future`, `trash`, `archived`, `auto-draft`, `inherit`) + model helpers (`is_trashed`, `is_private`, `is_pending`, `is_future`, `is_password_protected`) (`cms/content/models.py`, `cms/content/service.py`) — smoke tested
+- [x] Trash bin soft-delete (`trash_post()` storing `_wp_trash_meta_status`/`_wp_trash_meta_time`), `restore_post()` restoring prior status & term counts, `empty_trash()`, and `POST /posts/<slug>/trash` (`cms/content/service.py`, `app.py`, `modules/admin/routes.py`) — smoke tested
+- [x] Scheduled publishing (`future` + `scheduled_at`) with automatic `publish_due_scheduled_posts()` run on public routes (`/`, `/posts`, `/posts/<slug>`, `/pages/<path:slug_path>`) and `/py-admin/edit.py` (background cron trigger deferred to Phase 1.5) — smoke tested
+- [x] Password-protected posts & pages (`post_password`, HMAC-signed `pypw_<id>` HttpOnly cookie, `401` unlock form, `403` wrong password, editor bypass, case-insensitive `cookie` lookup) (`app.py`, `cms/content/service.py`, `themes/{default,minimal}/index.html`) — smoke tested
+- [x] Sticky posts (`sticky_posts` option, `get_sticky_post_ids()`, `set_post_sticky()`, `list_posts(..., sticky_first=True)`, `[Pinned]` badge on both `default` and `minimal` themes) — smoke tested
+- [x] Hierarchical pages (`post_parent` migration in `database/init_db.py`, `_check_page_parent_cycle()`, `get_page_tree()`, `get_page_by_path()` on `/pages/<path:slug_path>`, `menu_order`, custom `_wp_page_template` with safe fallback to `"page"`) — smoke tested
+- [x] Featured Image (`_thumbnail_id`, `set_featured_image`/`get_featured_image_id`/`get_featured_image_url`) rendered on single post, page, and index lists in both themes — smoke tested
+- [x] Custom Fields panel (`py_postmeta` add/delete via `/py-admin/post.py`, private `_`-prefixed keys protected) — smoke tested
+- [x] Per-user autosaves (`save_autosave`/`get_latest_autosave`, `POST /posts/<slug>/autosave`, `GET/POST /api/posts/<slug>/autosaves`) isolated from `get_revisions()` and live content — smoke tested
+- [x] Unified revision diff (`diff_revisions()`, `GET /posts/<slug>/revisions`, `templates/admin/revision_diff.html`) + safe `?preview=true` skipping view count increment — smoke tested
+- [x] Upgraded `/py-admin/edit.py` (`templates/admin/posts.html`): status tabs (`pending`, `private`, `future`, `trash`, `archived`), author & category filters, page hierarchy indentation, Sticky/Password pills, bulk actions (`trash`/`restore`/`delete`/`published`/`draft`/`pending`/`private`), Quick Edit, and Empty Trash with taxonomy count sync — smoke tested
+- [x] Both theme editors (`themes/default/editor.html`, `themes/minimal/editor.html`) & admin editor (`templates/admin/post_edit.html`) updated with lifecycle controls, Preview, Compare revisions, and Move to Trash — smoke tested
+- [x] Lifecycle & Pages REST API: `GET/POST /api/pages`, `GET/PUT/PATCH/DELETE /api/pages/<slug>`, `POST /api/posts/<slug>/trash`, `POST /api/posts/<slug>/restore`, `GET /api/posts/<slug>/revisions`, `GET/POST /api/posts/<slug>/autosaves`, extended `?status=` and `sticky`/`protected`/`post_parent`/`menu_order`/`featured_image_url` fields (`modules/api/routes.py`) — smoke tested
 
 ---
 
@@ -102,8 +121,8 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1.3+: Remaining Core Single-Site CMS Parity
-1. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
+### Next Batch — Phase 1.4+: Remaining Core Single-Site CMS Parity
+1. [x] **Content Lifecycle** — completed in Phase 1.3 (background cron 30-day trash auto-purge, month/year filter, author/date picker in theme editor, revision limit cap, Notes & `/random/` remain in later phases)
 2. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
 3. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
 4. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)

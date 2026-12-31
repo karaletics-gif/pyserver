@@ -32,7 +32,7 @@
 | # | WordPress Domain | PyServer Status | Summary of Gap |
 | --- | --- | --- | --- |
 | 1 | Roles, Capabilities & Users | 🟡 Mostly Done | Full 6 roles, 40+ caps, `meta_cap` ownership, User CRUD/delete/reassign/bulk, profile, session revoke, username login, registration toggle & `default_role` implemented (Phase 1.1); still missing password reset, email verification, Gravatar, Application Passwords, User Meta UI, admin color scheme CSS. |
-| 2 | Content Lifecycle & Workflow | 🟡 Partial | Only `draft`/`published`/`archived`; missing `future`, `pending`, `private`, `trash`, `auto-draft`, password protection, sticky, hierarchy, custom fields, autosaves, bulk/quick edit, diff UI, Notes, `/random/`. |
+| 2 | Content Lifecycle & Workflow | ✅ Mostly Done | Full statuses (`future`, `pending`, `private`, `trash`), soft-delete/restore/empty-trash, password protection, sticky posts, page hierarchy & templates, Featured Image, Custom Fields UI, autosaves, revision diff, preview, bulk/quick edit implemented (Phase 1.3, smoke tested); still missing cron 30-day purge, date filter, revision cap, post formats, Notes, `/random/`. |
 | 3 | Taxonomies (Categories & Tags) | ✅ Implemented | Full service, registry, hierarchical Categories, flat Tags, custom taxonomies, Term Meta, converter, admin UI, editor checkboxes/tags, public archives, and REST API implemented (Phase 1.2, smoke tested). |
 | 4 | Comments, Moderation & Pings | 🟡 Read-Only | `py_comments`/`py_commentmeta` exist and admin lists comments; no submit form, nesting, moderation, spam, trash, notifications, trackbacks, or pingbacks. |
 | 5 | Media Library & Image Pipeline | 🟡 Minimal | Basic file upload/delete; no `YYYY/MM` folders, thumbnails/resizing, `srcset`, WebP/AVIF, image editor, metadata/alt/caption, modal picker, bulk actions, MIME magic check. |
@@ -83,22 +83,22 @@
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Scheduled Publishing (`future`) | `post_status = 'future'` + `publish_future_post` cron | ❌ Missing | P1 | Add future date picker in editors + cron hook to auto-publish when `post_date_gmt <= now`. |
-| Pending Review (`pending`) | `post_status = 'pending'` | ❌ Missing | P1 | Contributors submit for editor review instead of publishing. |
-| Private Posts & Pages (`private`) | `post_status = 'private'` | ❌ Missing | P1 | Visible only to authors/editors/admins with `read_private_posts`/`read_private_pages`. |
-| Trash Bin (soft delete, restore, empty trash, auto-purge 30d) | `post_status = 'trash'`, `_wp_trash_meta_*` | ❌ Missing | P1 | Currently deletion is immediate hard-delete (`svc_delete_post`). |
-| Auto-Draft & Autosave | `post_status = 'auto-draft'`, periodic AJAX autosaves | ❌ Missing | P2 | Prevent lost edits on browser crash/close; save per-user autosave revision. |
-| Password-Protected Posts/Pages | `post_password` column + unlock form & cookie | ❌ Missing | P2 | Column exists in `py_posts` but is completely ignored by views and API. |
-| Sticky Posts | `sticky_posts` option | ❌ Missing | P2 | Pin selected posts to top of blog index. |
-| Hierarchical Pages & Page Templates | `post_parent`, `menu_order`, `_wp_page_template` | ❌ Missing | P1 | Support parent selector, nested URLs (`/parent/child/`), ordering, and theme-declared custom page templates (`Template Name`). |
+| Scheduled Publishing (`future`) | `post_status = 'future'` + `publish_future_post` cron | 🟡 Mostly Done | Implemented with `scheduled_at` + auto-publish on public/admin requests (Phase 1.3, smoke tested); background cron runner deferred to Domain 13. |
+| Pending Review (`pending`) | `post_status = 'pending'` | ✅ Implemented | Contributors submit for review; `meta_cap` enforces visibility (Phase 1.3, smoke tested). |
+| Private Posts & Pages (`private`) | `post_status = 'private'` | ✅ Implemented | Visible only to authors/editors/admins with `read_post` ownership check (Phase 1.3, smoke tested). |
+| Trash Bin (soft delete, restore, empty trash, auto-purge 30d) | `post_status = 'trash'`, `_wp_trash_meta_*` | 🟡 Mostly Done | `trash_post()`, `restore_post()`, `empty_trash()`, Trash tab & bulk actions implemented (Phase 1.3, smoke tested); 30-day cron auto-purge pending Domain 13. |
+| Auto-Draft & Autosave | `post_status = 'auto-draft'`, periodic AJAX autosaves | 🟡 Mostly Done | Per-user `save_autosave()`/`get_latest_autosave()`, `/posts/<slug>/autosave` & `/api/posts/<slug>/autosaves` implemented (Phase 1.3, smoke tested); client timer UI pending. |
+| Password-Protected Posts/Pages | `post_password` column + unlock form & cookie | ✅ Implemented | HMAC-signed `pypw_<id>` cookie, `401` unlock gate, `403` wrong password, editor bypass (Phase 1.3, smoke tested). |
+| Sticky Posts | `sticky_posts` option | ✅ Implemented | Pinned to page 1 of `/` and `/posts` with `[Pinned]` badge in both themes (Phase 1.3, smoke tested). |
+| Hierarchical Pages & Page Templates | `post_parent`, `menu_order`, `_wp_page_template` | ✅ Implemented | Cycle guard, `get_page_tree()`, `/pages/<path:slug_path>`, custom template lookup w/ fallback (Phase 1.3, smoke tested). |
 | Post Formats | `aside`, `gallery`, `link`, `image`, `quote`, `status`, `video`, `audio`, `chat` | ❌ Missing | P3 | Optional taxonomy/term support for classic themes. |
-| Custom Fields / Post Meta UI & API | `py_postmeta`, `add_post_meta()`/`get_post_meta()`/`update_post_meta()` | 🟡 Schema Only | P1 | Build unified metadata helper + Custom Fields metabox/panel in editors. |
-| Full Revision History UI + Visual Diff Viewer + Revision Limits | `revision.php` side-by-side/inline diff, `WP_POST_REVISIONS` cap, visual change tracking (WP 7.0) | 🔧 Partial | P1 | Fix duplicate rev-1 bug + missing page revisions first (`PROJECT_AUDIT.md` H6); add unified/HTML diff view, author/timestamp/note display, max-revisions cap, and autosave separation. |
-| Bulk Actions & Quick Edit on list screens | `edit.php` checkboxes (Edit, Move to Trash, Restore, Delete Permanently, Status/Author/Category bulk edits) | ❌ Missing | P1 | Add to `/py-admin/edit.py`. |
-| Advanced List Filtering & Sorting | Month/Year dropdown, Category filter, Author filter, sortable columns, Screen Options (items/page, column visibility) | 🟡 Partial | P1 | `edit.py` only has All/Published/Draft tabs and substring search. Add Archived/Pending/Private/Future/Trash tabs, date/category/author filters, column sort, SQL pagination (not in-memory). |
-| Editorial Author / Publish Date / Slug / Excerpt / SEO editing for ALL post types | `post.php` sidebar controls | 🟡 Partial | P1 | Theme post editor lacks author & date controls; admin `post_edit.html` lacks excerpt, meta title/desc, author, date, and revisions. |
-| Front-End Post Preview (draft/pending/unsaved) | `?preview=true` with nonce/capability check | ❌ Missing | P1 | Safe preview URL for unpublished items and unsaved edits. |
-| Featured Image (`_thumbnail_id`) | Post Thumbnail support + theme helper | ❌ Missing | P1 | Connect Media Library picker to `py_postmeta._thumbnail_id`. |
+| Custom Fields / Post Meta UI & API | `py_postmeta`, `add_post_meta()`/`get_post_meta()`/`update_post_meta()` | ✅ Implemented | Backed by `database/meta.py` + Custom Fields add/delete panel in `/py-admin/post.py` (Phase 1.3, smoke tested). |
+| Full Revision History UI + Visual Diff Viewer + Revision Limits | `revision.php` side-by-side/inline diff, `WP_POST_REVISIONS` cap, visual change tracking (WP 7.0) | 🟡 Mostly Done | Duplicate rev-1 fixed, page revisions + unified diff viewer (`GET /posts/<slug>/revisions`) & autosave separation done (Phase 1.3, smoke tested); max-revisions cap pending. |
+| Bulk Actions & Quick Edit on list screens | `edit.php` checkboxes (Edit, Move to Trash, Restore, Delete Permanently, Status/Author/Category bulk edits) | ✅ Implemented | Checkboxes, bulk status/trash/restore/delete, Empty Trash & inline Quick Edit in `/py-admin/edit.py` (Phase 1.3, smoke tested). |
+| Advanced List Filtering & Sorting | Month/Year dropdown, Category filter, Author filter, sortable columns, Screen Options (items/page, column visibility) | 🟡 Mostly Done | Added all status tabs + Category & Author filters (Phase 1.3, smoke tested); Month/Year dropdown, column sort, SQL pagination & Screen Options pending. |
+| Editorial Author / Publish Date / Slug / Excerpt / SEO editing for ALL post types | `post.php` sidebar controls | 🟡 Mostly Done | Admin `post_edit.html` now includes excerpt, slug, status, schedule, password, featured image, parent, menu order, template, SEO, custom fields & revisions (Phase 1.3); author dropdown still pending. |
+| Front-End Post Preview (draft/pending/unsaved) | `?preview=true` with nonce/capability check | ✅ Implemented | Capability-checked preview skipping view count increment (Phase 1.3, smoke tested). |
+| Featured Image (`_thumbnail_id`) | Post Thumbnail support + theme helper | ✅ Implemented | `_thumbnail_id` selector in editors + rendered on single/page/index in both themes (Phase 1.3, smoke tested). |
 | Editorial Notes & Emoji Reactions | WP 6.9–7.2 block/editorial Notes + reactions | ❌ Missing | P3 | Optional collaborative review comments tied to posts/blocks without appearing publicly. |
 | Random Content Redirect (`/random/`) | WP 7.2 built-in `/random/` endpoint with type/category/tag query args & filter | ❌ Missing | P3 | Small, clean addition in `app.py` once taxonomies exist. |
 | Ping/Trackback status per post | `comment_status`, `ping_status` UI toggles | 🟡 Schema Only | P2 | Columns exist in `py_posts`; no UI toggle or enforcement. |
@@ -261,8 +261,8 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | --- | --- | --- | --- |
 | `/wp-json/` Discovery Index + JSON Schema (`OPTIONS`) | ❌ Missing | P2 | Return namespaces, routes, methods, arg schemas, site metadata. |
 | `/wp/v2/posts` & `/wp/v2/posts/<id>` (full filtering, `PATCH`, `_embed`, `_fields`, `context=edit/view/embed`, `X-WP-Total`, `X-WP-TotalPages`) | 🟡 Partial | P1 | Fix `do_PATCH`, `X-Session-Token`/App Passwords, draft leak, JSON validation, `status` cap checks (`PROJECT_AUDIT.md` H3–H5). |
-| `/wp/v2/posts/<id>/revisions` & `/autosaves` | ❌ Missing | P2 | Read/delete revisions; create/read autosaves. |
-| `/wp/v2/pages` & `/pages/<id>` (+ `/revisions`, `/autosaves`) | ❌ Missing | P1 | Full CRUD with hierarchy (`parent`, `menu_order`, `template`). |
+| `/wp/v2/posts/<id>/revisions` & `/autosaves` | ✅ Implemented (`/api/*`) | P2 | `GET /api/posts/<slug>/revisions`, `GET/POST /api/posts/<slug>/autosaves` (Phase 1.3, smoke tested). |
+| `/wp/v2/pages` & `/pages/<id>` (+ `/revisions`, `/autosaves`) | ✅ Implemented (`/api/*`) | P1 | `GET/POST /api/pages`, `GET/PUT/PATCH/DELETE /api/pages/<slug>` with hierarchy (Phase 1.3, smoke tested). |
 | `/wp/v2/media` & `/media/<id>` (multipart + `Content-Disposition` upload) | ❌ Missing | P1 | Upload, list, update alt/caption/meta, delete media via API. |
 | `/wp/v2/comments` & `/comments/<id>` | ❌ Missing | P1 | Create, list (filtered by post/status), moderate, delete. |
 | `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ✅ Implemented (`/api/*`) | P1 | `/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<tax>` full CRUD + `?category=`/`?tag=` post filter (smoke tested). |

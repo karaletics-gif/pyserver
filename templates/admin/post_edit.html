@@ -6,19 +6,73 @@
 <form method="POST" action="<?py if item: ?>/py-admin/post.py?post=<?= item.id ?><?py else: ?>/py-admin/post-new.py?post_type=<?= post_type ?><?py end ?>">
   <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
   <div class="form-field"><input type="text" name="title" placeholder="Add title" style="width:100%;font-size:20px;padding:6px 10px" value="<?= form.get('title', item.title if item else '') ?>" required></div>
-  <div class="form-field"><textarea name="body" rows="16" placeholder="Content"><?= form.get('body', item.body if item else '') ?></textarea></div>
-  <div class="form-field"><label for="slug">Slug</label><input type="text" id="slug" name="slug" class="regular-text" value="<?= form.get('slug', item.slug if item else '') ?>"></div>
+  <div class="form-field"><textarea name="body" rows="14" placeholder="Content"><?= form.get('body', item.body if item else '') ?></textarea></div>
+  <div class="form-field"><label for="excerpt">Excerpt</label><textarea id="excerpt" name="excerpt" rows="2"><?= form.get('excerpt', item.excerpt if item else '') ?></textarea></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+    <div class="form-field"><label for="slug">Slug</label><input type="text" id="slug" name="slug" style="width:100%" value="<?= form.get('slug', item.slug if item else '') ?>"></div>
+    <div class="form-field"><label for="status">Status</label>
+      <?py cur_st = item.status if item else "draft" ?>
+      <select id="status" name="status" style="width:100%">
+        <option value="draft"<?py if cur_st == "draft": ?> selected<?py end ?>>Draft</option>
+        <option value="pending"<?py if cur_st == "pending": ?> selected<?py end ?>>Pending Review</option>
+        <?py if can_publish: ?>
+        <option value="published"<?py if cur_st == "published": ?> selected<?py end ?>>Published</option>
+        <option value="private"<?py if cur_st == "private": ?> selected<?py end ?>>Private</option>
+        <option value="future"<?py if cur_st == "future": ?> selected<?py end ?>>Scheduled</option>
+        <option value="archived"<?py if cur_st == "archived": ?> selected<?py end ?>>Archived</option>
+        <?py end ?>
+      </select>
+    </div>
+    <div class="form-field"><label for="scheduled_at">Schedule / Publish Date (UTC)</label><input type="text" id="scheduled_at" name="scheduled_at" style="width:100%" placeholder="YYYY-MM-DD HH:MM:SS" value="<?= form.get('scheduled_at', (item.published_at or '') if item and item.status == 'future' else '') ?>"></div>
+    <div class="form-field"><label for="post_password">Password Protection (optional)</label><input type="text" id="post_password" name="post_password" style="width:100%" value="<?= form.get('post_password', (item.post_password or '') if item else '') ?>"></div>
+    <div class="form-field"><label for="featured_image_id">Featured Image</label>
+      <select id="featured_image_id" name="featured_image_id" style="width:100%">
+        <option value="">None</option>
+        <?py for m in media_items: ?><option value="<?= m.id ?>"<?py if featured_id == m.id: ?> selected<?py end ?>><?= m.title ?></option><?py end ?>
+      </select>
+    </div>
+    <?py if post_type == "page": ?>
+    <div class="form-field"><label for="post_parent">Parent Page</label>
+      <select id="post_parent" name="post_parent" style="width:100%">
+        <option value="0">None (top level)</option>
+        <?py for p, d in page_parents: ?><option value="<?= p.id ?>"<?py if item and item.post_parent == p.id: ?> selected<?py end ?>><?= "— " * d ?><?= p.title ?></option><?py end ?>
+      </select>
+    </div>
+    <div class="form-field"><label for="menu_order">Menu Order</label><input type="number" id="menu_order" name="menu_order" style="width:100%" value="<?= form.get('menu_order', item.menu_order if item else 0) ?>"></div>
+    <div class="form-field"><label for="page_template">Page Template (optional)</label><input type="text" id="page_template" name="page_template" style="width:100%" placeholder="e.g. full-width" value="<?= page_template ?>"></div>
+    <?py end ?>
+    <div class="form-field"><label for="meta_title">SEO Meta Title</label><input type="text" id="meta_title" name="meta_title" style="width:100%" value="<?= form.get('meta_title', (item.meta_title or '') if item else '') ?>"></div>
+    <div class="form-field"><label for="meta_desc">SEO Meta Description</label><input type="text" id="meta_desc" name="meta_desc" style="width:100%" value="<?= form.get('meta_desc', (item.meta_desc or '') if item else '') ?>"></div>
+  </div>
   <?py if item and item.status == "published": ?>
     <button class="button button-primary" name="action" value="save">Update</button>
-    <?py if can_publish: ?>
-      <button class="button" name="action" value="unpublish">Switch to Draft</button>
-    <?py end ?>
+    <?py if can_publish: ?><button class="button" name="action" value="unpublish">Switch to Draft</button><?py end ?>
   <?py else: ?>
     <button class="button" name="action" value="draft">Save Draft</button>
-    <?py if can_publish: ?>
-      <button class="button button-primary" name="action" value="publish">Publish</button>
-    <?py end ?>
+    <?py if can_publish: ?><button class="button button-primary" name="action" value="publish">Publish</button><?py end ?>
   <?py end ?>
-  <?py if item and view_url and item.status == "published": ?><a class="button" href="<?= view_url ?>">View <?= type_singular ?></a><?py end ?>
+  <?py if item and view_url: ?><a class="button" href="<?= view_url ?>"><?py if item.status == "published": ?>View<?py else: ?>Preview<?py end ?> <?= type_singular ?></a><?py end ?>
 </form>
+
+<?py if item: ?>
+<section class="card" style="margin-top:20px"><h2>Custom Fields</h2><div class="inside">
+  <?py if custom_fields: ?>
+  <table class="wp-list-table" style="margin-bottom:12px"><thead><tr><th>Key</th><th>Value</th><th>Action</th></tr></thead><tbody>
+    <?py for k, vals in custom_fields.items(): ?>
+    <tr><td><code><?= k ?></code></td><td><?= ", ".join(str(v) for v in vals) ?></td><td>
+      <form class="inline" method="POST" action="/py-admin/post.py?post=<?= item.id ?>"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete_meta"><input type="hidden" name="meta_key" value="<?= k ?>"><button class="button-link-delete">Delete</button></form>
+    </td></tr>
+    <?py end ?>
+  </tbody></table>
+  <?py else: ?><p class="muted">No custom fields yet.</p><?py end ?>
+  <form method="POST" action="/py-admin/post.py?post=<?= item.id ?>" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="add_meta">
+    <input type="text" name="meta_key" placeholder="key" required><input type="text" name="meta_value" placeholder="value">
+    <button class="button" type="submit">Add / Update Field</button>
+  </form>
+</div></section>
+<section class="card"><h2>Revisions (<?= len(revisions) ?>)</h2><div class="inside">
+  <?py for r in revisions[:10]: ?><div>Revision <?= r.revision ?> — <?= r.title ?> <span class="muted">(<?= r.change_note or 'Updated' ?>, <?= (r.created_at or '')[:16] ?>)</span></div><?py end ?>
+</div></section>
+<?py end ?>
 <?py endblock ?>

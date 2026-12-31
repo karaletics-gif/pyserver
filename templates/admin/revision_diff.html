@@ -1,0 +1,27 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Revisions · <?= post.title ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Revisions for “<?= post.title ?>”</h1>
+<a class="page-title-action" href="/posts/<?= post.slug ?>/edit">Back to Editor</a>
+
+<section class="card"><div class="inside">
+  <form method="GET" action="/posts/<?= post.slug ?>/revisions" class="search-box">
+    <label>From:
+      <select name="from"><?py for r in revisions: ?><option value="<?= r.revision ?>"<?py if diff_data and diff_data['from'].revision == r.revision: ?> selected<?py end ?>>Rev <?= r.revision ?> (<?= r.change_note or 'Updated' ?>)</option><?py end ?></select>
+    </label>
+    <label>To:
+      <select name="to"><?py for r in revisions: ?><option value="<?= r.revision ?>"<?py if diff_data and diff_data['to'].revision == r.revision: ?> selected<?py end ?>>Rev <?= r.revision ?> (<?= r.change_note or 'Updated' ?>)</option><?py end ?></select>
+    </label>
+    <button class="button button-primary" type="submit">Compare</button>
+  </form>
+</div></section>
+
+<?py if diff_data: ?>
+<section class="card"><h2>Title Diff (Rev <?= diff_data['from'].revision ?> → Rev <?= diff_data['to'].revision ?>)</h2><div class="inside">
+  <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px"><?= diff_data['title_diff'] or "(no title change)" ?></pre>
+</div></section>
+<section class="card"><h2>Body Diff (Rev <?= diff_data['from'].revision ?> → Rev <?= diff_data['to'].revision ?>)</h2><div class="inside">
+  <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px"><?= diff_data['body_diff'] or "(no body change)" ?></pre>
+</div></section>
+<?py end ?>
+<?py endblock ?>

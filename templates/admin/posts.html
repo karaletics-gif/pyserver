@@ -11,28 +11,93 @@
 <div class="tablenav">
   <form method="GET" action="/py-admin/edit.py" class="search-box">
     <?py if post_type != "post": ?><input type="hidden" name="post_type" value="<?= post_type ?>"><?py end ?>
-    <input type="search" name="s" value="<?= search ?>" aria-label="Search">
-    <button class="button">Search <?= list_title ?></button>
+    <?py if status: ?><input type="hidden" name="post_status" value="<?= status ?>"><?py end ?>
+    <input type="search" name="s" value="<?= search ?>" aria-label="Search" placeholder="Search title or body">
+    <?py if categories: ?>
+      <select name="category" aria-label="Filter by category">
+        <option value="">All Categories</option>
+        <?py for c in categories: ?><option value="<?= c['slug'] ?>"<?py if c['slug'] == cat_filter: ?> selected<?py end ?>><?= "— " * c['depth'] ?><?= c['name'] ?></option><?py end ?>
+      </select>
+    <?py end ?>
+    <?py if authors_list: ?>
+      <select name="author" aria-label="Filter by author">
+        <option value="">All Authors</option>
+        <?py for a in authors_list: ?><option value="<?= a.id ?>"<?py if str(a.id) == author_filter: ?> selected<?py end ?>><?= a.name ?></option><?py end ?>
+      </select>
+    <?py end ?>
+    <button class="button">Filter</button>
   </form>
-  <span class="muted"><?= total ?> items</span>
+
+  <div class="search-box">
+    <form method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>" id="bulk-items-form" class="search-box">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="bulk">
+      <input type="hidden" name="item_ids" id="bulk-item-ids" value="">
+      <select name="bulk_action" aria-label="Bulk actions">
+        <option value="">Bulk actions</option>
+        <?py if status == "trash": ?>
+          <option value="restore">Restore</option>
+          <option value="delete">Delete permanently</option>
+        <?py else: ?>
+          <?py if can_publish: ?><option value="published">Publish</option><option value="draft">Move to Draft</option><option value="private">Mark Private</option><?py end ?>
+          <option value="pending">Mark Pending</option>
+          <option value="trash">Move to Trash</option>
+        <?py end ?>
+      </select>
+      <button class="button" type="submit">Apply</button>
+    </form>
+    <?py if status == "trash" and trash_count: ?>
+      <form class="inline" method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>" onsubmit="return confirm('Empty trash permanently?')">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+        <input type="hidden" name="action" value="empty_trash">
+        <button class="button" type="submit">Empty Trash</button>
+      </form>
+    <?py end ?>
+  </div>
 </div>
 
 <table class="wp-list-table">
-  <thead><tr><th>Title</th><th>Author</th><th>Status</th><th>Date</th></tr></thead>
+  <thead><tr><th style="width:28px"><input type="checkbox" id="select-all-items" aria-label="Select all"></th><th>Title</th><th>Author</th><th>Status</th><th>Date</th></tr></thead>
   <tbody>
   <?py if entries: ?>
     <?py for e in entries: ?>
     <tr>
+      <td><input type="checkbox" class="item-cb" value="<?= e['post'].id ?>" aria-label="Select <?= e['post'].title ?>"></td>
       <td class="title">
-        <strong><a href="<?= e['edit_url'] ?>"><?= e['post'].title ?></a></strong>
+        <strong><a href="<?= e['edit_url'] ?>"><?= "— " * e['depth'] ?><?= e['post'].title ?></a></strong>
+        <?py if e['sticky']: ?> <span class="status-pill">Sticky</span><?py end ?>
+        <?py if e['post'].post_password: ?> <span class="status-pill">Password</span><?py end ?>
         <div class="row-actions">
-          <a href="<?= e['edit_url'] ?>">Edit</a> |
-          <form class="inline" method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>" onsubmit="return confirm('Delete this item permanently?')">
-            <input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= e['post'].id ?>">
-            <button class="button-link-delete">Trash</button>
-          </form><?py if e['view_url']: ?> |
-          <a href="<?= e['view_url'] ?>">View</a><?py end ?>
+          <?py if e['post'].status == "trash": ?>
+            <form class="inline" method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="restore"><input type="hidden" name="id" value="<?= e['post'].id ?>"><button class="button-link">Restore</button></form> |
+            <form class="inline" method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>" onsubmit="return confirm('Delete permanently?')"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= e['post'].id ?>"><button class="button-link-delete">Delete Permanently</button></form>
+          <?py else: ?>
+            <a href="<?= e['edit_url'] ?>">Edit</a> |
+            <button type="button" class="button-link" data-qe-toggle="<?= e['post'].id ?>">Quick Edit</button> |
+            <form class="inline" method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="trash"><input type="hidden" name="id" value="<?= e['post'].id ?>"><button class="button-link-delete">Trash</button></form>
+            <?py if e['view_url']: ?> | <a href="<?= e['view_url'] ?>"><?py if e['post'].status == "published": ?>View<?py else: ?>Preview<?py end ?></a><?py end ?>
+          <?py end ?>
         </div>
+        <form method="POST" action="/py-admin/edit.py<?py if post_type != 'post': ?>?post_type=<?= post_type ?><?py end ?>" id="qe-<?= e['post'].id ?>" hidden style="margin-top:8px;padding:8px;background:#f6f7f7;border:1px solid #dcdcde">
+          <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+          <input type="hidden" name="action" value="quick_edit">
+          <input type="hidden" name="id" value="<?= e['post'].id ?>">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input type="text" name="title" value="<?= e['post'].title ?>" placeholder="Title" style="flex:2;min-width:160px">
+            <input type="text" name="slug" value="<?= e['post'].slug ?>" placeholder="Slug" style="flex:1;min-width:120px">
+            <select name="status">
+              <option value="draft"<?py if e['post'].status == "draft": ?> selected<?py end ?>>Draft</option>
+              <option value="pending"<?py if e['post'].status == "pending": ?> selected<?py end ?>>Pending</option>
+              <?py if can_publish: ?>
+              <option value="published"<?py if e['post'].status == "published": ?> selected<?py end ?>>Published</option>
+              <option value="private"<?py if e['post'].status == "private": ?> selected<?py end ?>>Private</option>
+              <option value="archived"<?py if e['post'].status == "archived": ?> selected<?py end ?>>Archived</option>
+              <?py end ?>
+            </select>
+            <?py if post_type == "post": ?><label><input type="checkbox" name="sticky" value="1"<?py if e['sticky']: ?> checked<?py end ?>> Sticky</label><?py end ?>
+            <button class="button button-primary" type="submit">Update</button>
+          </div>
+        </form>
       </td>
       <td><?= e['author'] ?></td>
       <td><span class="status-pill status-<?= e['post'].status ?>"><?= e['post'].status ?></span></td>
@@ -40,16 +105,37 @@
     </tr>
     <?py end ?>
   <?py else: ?>
-    <tr><td colspan="4">No <?= list_title.lower() ?> found.</td></tr>
+    <tr><td colspan="5">No <?= list_title.lower() ?> found.</td></tr>
   <?py end ?>
   </tbody>
 </table>
 
 <div class="tablenav">
-  <span class="muted">Page <?= paged ?> of <?= pages ?></span>
+  <span class="muted">Page <?= paged ?> of <?= pages ?> (<?= total ?> items)</span>
   <span>
     <?py if prev_url: ?><a class="button" href="<?= prev_url ?>">&lsaquo; Previous</a><?py end ?>
     <?py if next_url: ?><a class="button" href="<?= next_url ?>">Next &rsaquo;</a><?py end ?>
   </span>
 </div>
+<script>
+(function () {
+  var all = document.getElementById("select-all-items");
+  var form = document.getElementById("bulk-items-form");
+  var hidden = document.getElementById("bulk-item-ids");
+  if (all) all.addEventListener("change", function () {
+    document.querySelectorAll(".item-cb").forEach(function (cb) { cb.checked = all.checked; });
+  });
+  if (form) form.addEventListener("submit", function () {
+    var ids = [];
+    document.querySelectorAll(".item-cb:checked").forEach(function (cb) { ids.push(cb.value); });
+    hidden.value = ids.join(",");
+  });
+  document.querySelectorAll("[data-qe-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var el = document.getElementById("qe-" + btn.dataset.qeToggle);
+      if (el) el.hidden = !el.hidden;
+    });
+  });
+})();
+</script>
 <?py endblock ?>

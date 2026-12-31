@@ -22,7 +22,27 @@
 </fieldset>
 <?py end ?>
 <label for="tags">Tags (comma-separated)</label><input id="tags" name="tags" value="<?= locals().get('post_tags_csv', '') ?>" placeholder="python, cms, guide">
-<?py if editing and post.is_published: ?><button name="action" value="save">Update</button><?py if can_publish: ?><button name="action" value="unpublish">Unpublish</button><?py end ?><?py else: ?><button name="action" value="draft">Save draft</button><?py if can_publish: ?><button name="action" value="publish">Publish</button><?py end ?><?py end ?></form>
-<?py if editing and can_delete: ?><form method="POST" action="/posts/<?= post.slug ?>/delete"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Delete post</button></form><?py end ?>
+<input type="hidden" name="lifecycle_present" value="1">
+<label for="status">Status</label>
+<?py _st = post.status if editing else "draft" ?>
+<select id="status" name="status">
+  <option value="draft"<?py if _st == "draft": ?> selected<?py end ?>>Draft</option>
+  <option value="pending"<?py if _st == "pending": ?> selected<?py end ?>>Pending Review</option>
+  <?py if can_publish: ?>
+  <option value="published"<?py if _st == "published": ?> selected<?py end ?>>Published</option>
+  <option value="private"<?py if _st == "private": ?> selected<?py end ?>>Private</option>
+  <option value="future"<?py if _st == "future": ?> selected<?py end ?>>Scheduled</option>
+  <?py end ?>
+</select>
+<label for="scheduled_at">Schedule date (UTC, YYYY-MM-DD HH:MM:SS)</label><input id="scheduled_at" name="scheduled_at" value="<?py if editing and post.status == 'future': ?><?= post.published_at or '' ?><?py end ?>">
+<label for="post_password">Password protection (optional)</label><input id="post_password" name="post_password" value="<?py if editing: ?><?= post.post_password or '' ?><?py end ?>">
+<?py if locals().get("media_items"): ?>
+<label for="featured_image_id">Featured image</label>
+<select id="featured_image_id" name="featured_image_id"><option value="">None</option><?py for m in media_items: ?><option value="<?= m.id ?>"<?py if locals().get("featured_id") == m.id: ?> selected<?py end ?>><?= m.title ?></option><?py end ?></select>
+<?py end ?>
+<?py if can_publish: ?><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="sticky" value="1" style="width:auto"<?py if locals().get("is_sticky"): ?> checked<?py end ?>> Stick to top of blog</label><?py end ?>
+<?py if editing and post.is_published: ?><button name="action" value="save">Update</button><?py if can_publish: ?><button name="action" value="unpublish">Unpublish</button><?py end ?><?py else: ?><button name="action" value="draft">Save draft</button><?py if can_publish: ?><button name="action" value="publish">Publish</button><?py end ?><?py end ?>
+<?py if editing: ?><a href="/posts/<?= post.slug ?>?preview=true" target="_blank">Preview</a> · <a href="/posts/<?= post.slug ?>/revisions">Compare revisions</a><?py end ?></form>
+<?py if editing and can_delete: ?><form method="POST" action="/posts/<?= post.slug ?>/trash" style="display:inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Move to Trash</button></form> <form method="POST" action="/posts/<?= post.slug ?>/delete" style="display:inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Delete post</button></form><?py end ?>
 <?py if editing and revisions: ?><h2>Revision history</h2><?py for revision in revisions: ?><form method="POST" action="/posts/<?= post.slug ?>/restore"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="revision" value="<?= revision.revision ?>"><button>Restore revision <?= revision.revision ?> — <?= revision.title ?> (<?= revision.change_note or 'Updated' ?>, <?= (revision.created_at or '')[:16] ?>)</button></form><?py end ?><?py end ?>
 </main><footer><?=! theme_footer ?></footer></body></html>

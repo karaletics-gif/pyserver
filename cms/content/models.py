@@ -70,6 +70,7 @@ class Post(Model):
     status       = Field("TEXT",    nullable=False, default="draft", index=True)
     published_at = Field("TEXT")                                     # NULL = never published
     revision     = Field("INTEGER", nullable=False, default=1)
+    post_parent  = Field("INTEGER", nullable=False, default=0, index=True)
 
     # SEO
     meta_title   = Field("TEXT",    default="")
@@ -102,6 +103,26 @@ class Post(Model):
     @property
     def is_draft(self) -> bool:
         return self.status == "draft"
+
+    @property
+    def is_trashed(self) -> bool:
+        return self.status == "trash"
+
+    @property
+    def is_private(self) -> bool:
+        return self.status == "private"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.status == "pending"
+
+    @property
+    def is_future(self) -> bool:
+        return self.status == "future"
+
+    @property
+    def is_password_protected(self) -> bool:
+        return bool(self.post_password)
 
     @property
     def is_page(self) -> bool:

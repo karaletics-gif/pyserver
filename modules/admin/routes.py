@@ -16,7 +16,12 @@ from core import config
 from core.request import Request
 from core.response import Response
 from cms.content.service import (
-    NotFoundError, ValidationError, create_page, update_page, delete_post as svc_delete_post,
+    NotFoundError, ValidationError, create_page, update_page,
+    delete_post as svc_delete_post, trash_post as svc_trash_post,
+    restore_post as svc_restore_post, empty_trash as svc_empty_trash,
+    get_featured_image_id, set_featured_image, get_page_template, set_page_template,
+    get_page_tree, get_sticky_post_ids, set_post_sticky, get_revisions,
+    publish_due_scheduled_posts,
 )
 from cms.content.slugs import slugify, unique_slug
 from cms.content.models import Post, PostRevision
@@ -149,17 +154,26 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         if request.method == "POST":
             return _list_action(request, post_type)
 
+        publish_due_scheduled_posts()
         status = request.query_string.get("post_status", "")
-        if status not in ("published", "draft", "archived"):
+        valid_tabs = ("published", "draft", "pending", "private", "future", "archived", "trash")
+        if status not in valid_tabs:
             status = ""
         search = request.query_string.get("s", "").strip()
         cat_filter = request.query_string.get("category", "").strip()
+        author_filter = request.query_string.get("author", "").strip()
         try:
             paged = max(1, int(request.query_string.get("paged", "1")))
         except ValueError:
             paged = 1
 
-        all_of_type = QuerySet(Post).filter(content_type=post_type).order_by("-created_at").all()
+        if post_type == "page":
+            tree = get_page_tree()
+            all_of_type = [p for p, _d in tree]
+            depths = {p.id: d for p, d in tree}
+        else:
+            all_of_type = QuerySet(Post).filter(content_type=post_type).order_by("-created_at").all()
+            depths = {}
         if cat_filter and post_type == "post":
             from cms.taxonomy.service import get_objects_in_term
             matched, _, _ = get_objects_in_term("category", cat_filter, post_type="post", status=None, per_page=10000)
@@ -168,13 +182,23 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
         if not can(request.user, others_cap):
             all_of_type = [p for p in all_of_type if p.author_id == request.user.id]
+        if author_filter.isdigit():
+            aid = int(author_filter)
+            all_of_type = [p for p in all_of_type if p.author_id == aid]
         counts = {
-            "": len(all_of_type),
+            "": sum(1 for p in all_of_type if p.status != "trash"),
             "published": sum(1 for p in all_of_type if p.status == "published"),
             "draft": sum(1 for p in all_of_type if p.status == "draft"),
+            "pending": sum(1 for p in all_of_type if p.status == "pending"),
+            "private": sum(1 for p in all_of_type if p.status == "private"),
+            "future": sum(1 for p in all_of_type if p.status == "future"),
             "archived": sum(1 for p in all_of_type if p.status == "archived"),
+            "trash": sum(1 for p in all_of_type if p.status == "trash"),
         }
-        rows = [p for p in all_of_type if not status or p.status == status]
+        if status:
+            rows = [p for p in all_of_type if p.status == status]
+        else:
+            rows = [p for p in all_of_type if p.status != "trash"]
         if search:
             needle = search.lower()
             rows = [p for p in rows if needle in p.title.lower() or needle in (p.body or "").lower()]
@@ -182,7 +206,9 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
         rows = rows[(paged - 1) * PER_PAGE: paged * PER_PAGE]
 
-        authors = {u.id: u.name for u in QuerySet(User).all()}
+        authors_list = QuerySet(User).order_by("name").all()
+        authors = {u.id: u.name for u in authors_list}
+        sticky_ids = set(get_sticky_post_ids())
         label = config_type["label"]
         type_param = None if post_type == "post" else post_type
 
@@ -193,56 +219,152 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             pattern = config_type["edit_url"]
             return format_url(pattern, p) if pattern else url("post", post=p.id)
 
+        from cms.taxonomy.service import list_terms
+        categories = list_terms("category") if post_type == "post" else []
         entries = [{
             "post": p,
+            "depth": depths.get(p.id, 0),
+            "sticky": p.id in sticky_ids,
             "author": authors.get(p.author_id, "Unknown"),
             "edit_url": edit_link(p),
-            "view_url": format_url(config_type["view_url"], p) if config_type["public"] else "",
-            "date_label": "Published" if p.status == "published" else "Last Modified",
+            "view_url": (format_url(config_type["view_url"], p) + ("" if p.status == "published" else "?preview=true")) if config_type["public"] else "",
+            "date_label": "Scheduled" if p.status == "future" else ("Published" if p.status == "published" else "Last Modified"),
             "date": (p.published_at or p.updated_at or p.created_at or "")[:16],
         } for p in rows]
+        status_links = [{"label": "All", "count": counts[""], "url": link(), "current": status == ""}]
+        for key, lbl in (
+            ("published", "Published"), ("draft", "Draft"), ("pending", "Pending"),
+            ("private", "Private"), ("future", "Scheduled"), ("archived", "Archived"),
+            ("trash", "Trash"),
+        ):
+            if counts[key] or key in ("published", "draft", "trash"):
+                status_links.append({
+                    "label": lbl, "count": counts[key],
+                    "url": link(post_status=key), "current": status == key,
+                })
         return page(
             request, "posts.html", type_key(post_type),
             list_title=label, post_type=post_type, entries=entries, search=search,
-            total=total, status_links=[
-                {"label": "All", "count": counts[""], "url": link(), "current": status == ""},
-                {"label": "Published", "count": counts["published"],
-                 "url": link(post_status="published"), "current": status == "published"},
-                {"label": "Draft", "count": counts["draft"],
-                 "url": link(post_status="draft"), "current": status == "draft"},
-                {"label": "Archived", "count": counts["archived"],
-                 "url": link(post_status="archived"), "current": status == "archived"},
-            ],
+            total=total, status=status, status_links=status_links,
+            categories=categories, cat_filter=cat_filter,
+            authors_list=authors_list, author_filter=author_filter,
             paged=paged, pages=pages,
-            prev_url=link(post_status=status, s=search, paged=paged - 1) if paged > 1 else "",
-            next_url=link(post_status=status, s=search, paged=paged + 1) if paged < pages else "",
+            prev_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, paged=paged - 1) if paged > 1 else "",
+            next_url=link(post_status=status, s=search, category=cat_filter, author=author_filter, paged=paged + 1) if paged < pages else "",
             new_url=type_urls(post_type)[1],
             new_label=f"Add {config_type['singular']}",
+            can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
+            trash_count=counts["trash"],
         )
 
     def _list_action(request: Request, post_type: str) -> Response:
         back = url("edit", post_type=None if post_type == "post" else post_type)
-        if request.form.get("action") == "delete":
+        action = request.form.get("action", "")
+        if action == "empty_trash":
+            if not can(request.user, "delete_others_pages" if post_type == "page" else "delete_others_posts"):
+                return flash_redirect(back, "Insufficient permission to empty trash.", "err")
+            removed = svc_empty_trash(post_type=post_type)
+            return flash_redirect(back, f"Permanently deleted {removed} trashed item(s).", "ok")
+        if action == "quick_edit":
+            try:
+                pid = int(request.form.get("id", "0"))
+                item = QuerySet(Post).get(id=pid)
+                if not can(request.user, "edit_post", item):
+                    return flash_redirect(back, "Forbidden.", "err")
+                title = request.form.get("title", "").strip()
+                slug = request.form.get("slug", "").strip() or None
+                new_status = request.form.get("status", "").strip() or None
+                if new_status and new_status != item.status and not can(request.user, "publish_post", item):
+                    new_status = None
+                if title:
+                    item.title = title
+                if slug:
+                    item.slug = unique_slug(slug, table="posts", exclude_id=item.id)
+                if new_status in ("published", "draft", "pending", "private", "archived"):
+                    item.status = new_status
+                    if new_status == "published" and not item.published_at:
+                        item.published_at = _now()
+                item.revision = (item.revision or 1) + 1
+                item.save()
+                PostRevision.snapshot(item, changed_by=request.user.id, note="Quick edit")
+                if post_type == "post":
+                    set_post_sticky(item.id, request.form.get("sticky") == "1")
+                    from cms.taxonomy.service import recount_taxonomy
+                    recount_taxonomy("category"); recount_taxonomy("post_tag")
+                return flash_redirect(back, "Item updated.", "ok")
+            except (ValueError, Post.DoesNotExist) as exc:
+                return flash_redirect(back, f"Could not update: {exc}", "err")
+        if action in ("trash", "restore", "delete"):
             try:
                 pid = int(request.form.get("id", "0"))
                 item = QuerySet(Post).get(id=pid)
                 if not can(request.user, "delete_post", item):
-                    return flash_redirect(back, "You do not have permission to delete that item.", "err")
+                    return flash_redirect(back, "You do not have permission to modify that item.", "err")
+                if action == "trash":
+                    svc_trash_post(pid, changed_by=request.user.id)
+                    return flash_redirect(back, "Moved to Trash.", "ok")
+                if action == "restore":
+                    svc_restore_post(pid, changed_by=request.user.id)
+                    return flash_redirect(url("edit", post_type=None if post_type == "post" else post_type, post_status="trash"), "Item restored.", "ok")
                 svc_delete_post(pid)
-                return flash_redirect(back, "Item deleted.", "ok")
+                return flash_redirect(back, "Item permanently deleted.", "ok")
             except (ValueError, Post.DoesNotExist, NotFoundError):
                 return flash_redirect(back, "Item not found.", "err")
+        if action == "bulk":
+            bulk = request.form.get("bulk_action", "")
+            raw_ids = request.form.get("item_ids", "")
+            ids = [int(x.strip()) for x in raw_ids.split(",") if x.strip().isdigit()]
+            if not ids or not bulk:
+                return flash_redirect(back, "Select items and a bulk action.", "err")
+            done = 0
+            for pid in ids:
+                try:
+                    item = QuerySet(Post).get(id=pid)
+                except Post.DoesNotExist:
+                    continue
+                if bulk == "trash" and can(request.user, "delete_post", item):
+                    svc_trash_post(pid, changed_by=request.user.id); done += 1
+                elif bulk == "restore" and can(request.user, "delete_post", item):
+                    svc_restore_post(pid, changed_by=request.user.id); done += 1
+                elif bulk == "delete" and can(request.user, "delete_post", item):
+                    svc_delete_post(pid); done += 1
+                elif bulk in ("published", "draft", "pending", "private") and can(request.user, "publish_post", item):
+                    item.status = bulk
+                    if bulk == "published" and not item.published_at:
+                        item.published_at = _now()
+                    item.revision = (item.revision or 1) + 1
+                    item.save()
+                    PostRevision.snapshot(item, changed_by=request.user.id, note=f"Bulk -> {bulk}")
+                    done += 1
+            if done and post_type == "post" and bulk in ("published", "draft", "pending", "private"):
+                from cms.taxonomy.service import recount_taxonomy
+                recount_taxonomy("category"); recount_taxonomy("post_tag")
+            return flash_redirect(back, f"Updated {done} item(s).", "ok" if done else "err")
         return Response.redirect(back)
 
     # ── Generic editor for pages and custom post types (posts use the theme editor) ──
 
     def _editor(request: Request, post_type: str, item, form, error, sub: str) -> Response:
+        from database.meta import get_meta
         config_type = get_post_types()[post_type]
+        media_items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
+        page_parents = (
+            [(p, d) for p, d in get_page_tree() if not item or p.id != item.id]
+            if post_type == "page" else []
+        )
+        custom_fields = get_meta("post", item.id) if item else {}
+        revs = get_revisions(item.id) if item else []
         return page(
             request, "post_edit.html", type_key(post_type), sub, item=item, form=form,
-            error=error, can_publish=can(request.user, "publish_post"),
+            error=error, can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
             post_type=post_type, type_singular=config_type["singular"],
-            view_url=format_url(config_type["view_url"], item) if item and config_type["public"] else "",
+            media_items=media_items,
+            featured_id=get_featured_image_id(item.id) if item else None,
+            page_parents=page_parents,
+            page_template=get_page_template(item.id) if (item and post_type == "page") else "",
+            custom_fields={k: v for k, v in custom_fields.items() if not k.startswith("_")},
+            revisions=revs,
+            view_url=(format_url(config_type["view_url"], item) + ("" if item.status == "published" else "?preview=true")) if item and config_type["public"] else "",
         )
 
     @router.any(url("post-new"))
@@ -260,24 +382,47 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         title = form.get("title", "").strip()
         if not title:
             return _editor(request, post_type, None, form, "A title is required.", "new")
-        publish = form.get("action") == "publish" and can(request.user, "publish_post")
+        can_pub = can(request.user, "publish_pages" if post_type == "page" else "publish_posts")
+        action = form.get("action", "draft")
+        selected_status = form.get("status", "")
+        if action == "publish" and can_pub:
+            final_status = "published"
+        elif selected_status in ("pending", "draft"):
+            final_status = selected_status
+        elif selected_status in ("published", "private", "future") and can_pub:
+            final_status = selected_status
+        else:
+            final_status = "draft"
         try:
             if post_type == "page":
                 created = create_page(
                     title, form.get("body", "").strip(), request.user.id,
                     slug=form.get("slug", "").strip() or None,
-                    status="published" if publish else "draft",
+                    status=final_status,
+                    meta_title=form.get("meta_title", "").strip(),
+                    meta_desc=form.get("meta_desc", "").strip(),
+                    post_password=form.get("post_password", ""),
+                    post_parent=int(form.get("post_parent", "0") or 0),
+                    menu_order=int(form.get("menu_order", "0") or 0),
+                    scheduled_at=form.get("scheduled_at", "").strip() or None,
                 )
+                set_page_template(created.id, form.get("page_template", ""))
             else:
                 created = QuerySet(Post).create(
-                    title=title, body=form.get("body", "").strip(), excerpt="",
+                    title=title, body=form.get("body", "").strip(),
+                    excerpt=form.get("excerpt", "").strip(),
                     slug=unique_slug(form.get("slug", "").strip() or title, table="posts"),
                     content_type=post_type, author_id=request.user.id,
-                    status="published" if publish else "draft",
-                    published_at=_now() if publish else None,
+                    status=final_status,
+                    meta_title=form.get("meta_title", "").strip(),
+                    meta_desc=form.get("meta_desc", "").strip(),
+                    post_password=form.get("post_password", ""),
+                    published_at=(form.get("scheduled_at", "").replace("T", " ")[:19] if final_status == "future" and form.get("scheduled_at") else (_now() if final_status == "published" else None)),
                     revision=1,
                 )
                 PostRevision.snapshot(created, changed_by=request.user.id, note=f"{config_type['singular']} created")
+            raw_fi = form.get("featured_image_id", "").strip()
+            set_featured_image(created.id, int(raw_fi) if raw_fi.isdigit() else None)
             return flash_redirect(
                 url("post", post=created.id), f"{config_type['singular']} saved.", "ok")
         except (ValidationError, ValueError) as exc:
@@ -286,6 +431,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     @router.any(url("post"))
     @require_capability("write_post")
     def post_edit(request: Request) -> Response:
+        from database.meta import delete_meta, update_meta
         types = get_post_types()
         try:
             item = QuerySet(Post).get(id=int(request.query_string.get("post", "0")))
@@ -301,36 +447,70 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         if request.method == "GET":
             return _editor(request, post_type, item, {}, None, "all")
         form = request.form
+        action = form.get("action", "save")
+        if action == "add_meta":
+            mk = form.get("meta_key", "").strip()
+            if mk and not mk.startswith("_"):
+                update_meta("post", item.id, mk, form.get("meta_value", ""))
+            return flash_redirect(url("post", post=item.id), "Custom field saved.", "ok")
+        if action == "delete_meta":
+            mk = form.get("meta_key", "")
+            if mk and not mk.startswith("_"):
+                delete_meta("post", item.id, mk)
+            return flash_redirect(url("post", post=item.id), "Custom field deleted.", "ok")
         title = form.get("title", "").strip()
         if not title:
             return _editor(request, post_type, item, form, "A title is required.", "all")
-        action = form.get("action")
+        can_pub = can(request.user, "publish_post", item)
         new_status = None
-        if can(request.user, "publish_post", item):
-            if action == "publish":
-                new_status = "published"
-            elif action in ("unpublish", "draft"):
-                new_status = "draft"
+        selected_status = form.get("status", "")
+        if action == "publish" and can_pub:
+            new_status = "published"
+        elif action in ("unpublish", "draft") and can_pub:
+            new_status = "draft"
+        elif selected_status in ("pending", "draft"):
+            new_status = selected_status
+        elif selected_status in ("published", "private", "future", "archived") and can_pub:
+            new_status = selected_status
         explicit_slug = form.get("slug", "").strip() or None
-        if post_type == "page":
-            update_page(
-                item.id, changed_by=request.user.id,
-                title=title, body=form.get("body", "").strip(),
-                slug=explicit_slug, status=new_status,
-            )
-        else:
-            item.title = title
-            item.body = form.get("body", "").strip()
-            if explicit_slug:
-                item.slug = unique_slug(explicit_slug, table="posts", exclude_id=item.id)
-            if new_status is not None:
-                item.status = new_status
-                if new_status == "published" and not item.published_at:
-                    item.published_at = _now()
-            item.revision = (item.revision or 1) + 1
-            item.save()
-            PostRevision.snapshot(item, changed_by=request.user.id, note=f"{types[post_type]['singular']} updated")
-        return flash_redirect(url("post", post=item.id), f"{types[post_type]['singular']} updated.", "ok")
+        try:
+            if post_type == "page":
+                update_page(
+                    item.id, changed_by=request.user.id,
+                    title=title, body=form.get("body", "").strip(),
+                    excerpt=form.get("excerpt", "").strip(),
+                    slug=explicit_slug, status=new_status,
+                    meta_title=form.get("meta_title", "").strip(),
+                    meta_desc=form.get("meta_desc", "").strip(),
+                    post_password=form.get("post_password", ""),
+                    post_parent=int(form.get("post_parent", "0") or 0),
+                    menu_order=int(form.get("menu_order", "0") or 0),
+                    scheduled_at=form.get("scheduled_at", "").strip() or None,
+                )
+                set_page_template(item.id, form.get("page_template", ""))
+            else:
+                item.title = title
+                item.body = form.get("body", "").strip()
+                item.excerpt = form.get("excerpt", "").strip()
+                item.meta_title = form.get("meta_title", "").strip()
+                item.meta_desc = form.get("meta_desc", "").strip()
+                item.post_password = form.get("post_password", "")
+                if explicit_slug:
+                    item.slug = unique_slug(explicit_slug, table="posts", exclude_id=item.id)
+                if new_status is not None:
+                    item.status = new_status
+                    if new_status == "published" and not item.published_at:
+                        item.published_at = _now()
+                if (new_status == "future" or item.status == "future") and form.get("scheduled_at"):
+                    item.published_at = form.get("scheduled_at", "").replace("T", " ")[:19]
+                item.revision = (item.revision or 1) + 1
+                item.save()
+                PostRevision.snapshot(item, changed_by=request.user.id, note=f"{types[post_type]['singular']} updated")
+            raw_fi = form.get("featured_image_id", "").strip()
+            set_featured_image(item.id, int(raw_fi) if raw_fi.isdigit() else None)
+            return flash_redirect(url("post", post=item.id), f"{types[post_type]['singular']} updated.", "ok")
+        except (ValidationError, ValueError) as exc:
+            return _editor(request, post_type, item, form, str(exc), "all")
 
     # ── Media library ────────────────────────────────────────────────────────
 
