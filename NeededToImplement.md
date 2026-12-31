@@ -31,7 +31,7 @@
 
 | # | WordPress Domain | PyServer Status | Summary of Gap |
 | --- | --- | --- | --- |
-| 1 | Roles, Capabilities & Users | 🟡 Partial | 3 roles vs 6; 7 caps vs 30+; no password reset, email verification, Gravatar, Application Passwords, Add/Delete user UI, or user session manager. |
+| 1 | Roles, Capabilities & Users | 🟡 Mostly Done | Full 6 roles, 40+ caps, `meta_cap` ownership, User CRUD/delete/reassign/bulk, profile, session revoke, username login, registration toggle & `default_role` implemented (Phase 1.1); still missing password reset, email verification, Gravatar, Application Passwords, User Meta UI, admin color scheme CSS. |
 | 2 | Content Lifecycle & Workflow | 🟡 Partial | Only `draft`/`published`/`archived`; missing `future`, `pending`, `private`, `trash`, `auto-draft`, password protection, sticky, hierarchy, custom fields, autosaves, bulk/quick edit, diff UI, Notes, `/random/`. |
 | 3 | Taxonomies (Categories & Tags) | 🟡 Schema Only | `py_terms`, `py_term_taxonomy`, `py_term_relationships`, `py_termmeta` exist; **0 routes, 0 UI, 0 API**. |
 | 4 | Comments, Moderation & Pings | 🟡 Read-Only | `py_comments`/`py_commentmeta` exist and admin lists comments; no submit form, nesting, moderation, spam, trash, notifications, trackbacks, or pingbacks. |
@@ -60,22 +60,22 @@
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Full 5 single-site roles + Super Admin | `administrator`, `editor`, `author`, `contributor`, `subscriber`, `super_admin` | 🟡 Partial | P1 | `modules/auth/permissions.py` only defines `admin`, `editor`, `member`. Add `author`, `contributor`, `subscriber` (and `super_admin` for Multisite). |
-| Granular 30+ capabilities + object ownership | `edit_posts`, `edit_others_posts`, `edit_published_posts`, `edit_private_posts`, `publish_posts`, `delete_*`, `edit_pages`, `edit_others_pages`, `upload_files`, `moderate_comments`, `manage_categories`, `manage_links`, `switch_themes`, `edit_themes`, `install_themes`, `activate_plugins`, `install_plugins`, `edit_plugins`, `edit_users`, `create_users`, `delete_users`, `list_users`, `promote_users`, `manage_options`, `export`, `import`, `unfiltered_html`, `read_private_*` | 🟡 Partial | P1 | PyServer has only 7 coarse capabilities with **no ownership checks** (e.g., `meta_cap` equivalent `can(user, "edit_post", post)`). |
-| Admin Create / Delete / Bulk User CRUD | `user-new.php`, `users.php` bulk actions & content reassignment on delete | ❌ Missing | P1 | Add `/py-admin/user-new.py`, user deletion (reassign posts to another user or delete), bulk role change, bulk delete. Note: current `Add New` in `admin_user.html` wrongly links to `/register`. |
-| Search, sort & paginate Users | `users.php` search, role tabs, column sorting, pagination | 🟡 Partial | P1 | `users.html` has role filter tabs only; add search box, sort, pagination, and post-count column. |
-| Self-service Profile & Password change inside `/py-admin` | `profile.php` | 🟡 Partial | P1 | Move/expose profile screen inside `admin/layout.html` for all logged-in roles (not just admins). |
+| Full 5 single-site roles + Super Admin | `administrator`, `editor`, `author`, `contributor`, `subscriber`, `super_admin` | ✅ Single-Site Done | P1 | `admin`, `editor`, `author`, `contributor`, `subscriber`, `member` implemented (`super_admin` deferred to Multisite). |
+| Granular 30+ capabilities + object ownership | `edit_posts`, `edit_others_posts`, `edit_published_posts`, `edit_private_posts`, `publish_posts`, `delete_*`, `edit_pages`, `edit_others_pages`, `upload_files`, `moderate_comments`, `manage_categories`, `manage_links`, `switch_themes`, `edit_themes`, `install_themes`, `activate_plugins`, `install_plugins`, `edit_plugins`, `edit_users`, `create_users`, `delete_users`, `list_users`, `promote_users`, `manage_options`, `export`, `import`, `unfiltered_html`, `read_private_*` | ✅ Implemented | P1 | Added 40+ caps + `meta_cap` ownership checks in `modules/auth/permissions.py`, enforced across web/admin/API (smoke tested). |
+| Admin Create / Delete / Bulk User CRUD | `user-new.php`, `users.php` bulk actions & content reassignment on delete | ✅ Implemented | P1 | `/py-admin/user-new.py`, `/py-admin/users/<id>/delete`, bulk activate/deactivate/role change implemented (smoke tested). |
+| Search, sort & paginate Users | `users.php` search, role tabs, column sorting, pagination | ✅ Implemented | P1 | Implemented in `modules/auth/service.py::list_users()` + `templates/admin/users.html` with post counts (smoke tested). |
+| Self-service Profile & Password change inside `/py-admin` | `profile.php` | ✅ Implemented | P1 | `/py-admin/profile.py` available to all logged-in roles inside `admin/layout.html` (smoke tested). |
 | Forgot Password / Password Reset flow | `wp-login.php?action=lostpassword` & `rp` | ❌ Missing | P1 | Requires Mail API (Domain 13). Time-limited single-use HMAC reset token stored hashed in `user_activation_key`. |
 | Email Change Verification & New-User Activation | Confirmation email before updating `user_email`, invite/set-password link | ❌ Missing | P1 | Update `admin_edit_user` and self-profile flows. |
-| Membership Toggle & Default Role setting | `users_can_register`, `default_role` options | ❌ Missing | P1 | `/register` is always open and hardcoded to `member`. Wire to General Settings. |
-| Username (`user_login`) login support | Login via username or email | ❌ Missing | P2 | PyServer login accepts email only. |
+| Membership Toggle & Default Role setting | `users_can_register`, `default_role` options | ✅ Implemented | P1 | Wired into General Settings (`POST /py-admin/options-general.py` + `/admin/settings`) and `/register` (smoke tested). |
+| Username (`user_login`) login support | Login via username or email | ✅ Implemented | P2 | `login()` and both `/login` & `/py-login` forms accept email or `user_login` (smoke tested). |
 | User Avatars / Gravatar + Custom Avatar | `get_avatar()`, Gravatar hash & rating settings | ❌ Missing | P2 | Add avatar helper in `cms/users/avatar.py` + Discussion avatar settings. |
-| Active Sessions Management UI ("Log Out Everywhere Else") | `profile.php` session tokens | ❌ Missing | P2 | `sessions.delete_for_user()` exists; add UI button to revoke other sessions and view active sessions (needs persistent session store). |
+| Active Sessions Management UI ("Log Out Everywhere Else") | `profile.php` session tokens | 🟡 Partial | P2 | Implemented on `/py-admin/profile.py` using in-memory `SessionStore` (smoke tested); persistent DB/Redis session store still pending. |
 | Application Passwords | `wp-admin/authorize-application.php`, `_application_passwords` usermeta | ❌ Missing | P2 | Needed for REST API clients, mobile apps, and headless publishing without cookies/CSRF. |
 | User Meta API & Custom Profile Fields UI | `get_user_meta()` / `update_user_meta()` / `py_usermeta` | 🟡 Schema Only | P1 | `UserMeta` model exists but no helper API or UI exposes it. |
-| WP 6.8+ bcrypt (`$wp$2y$`) password import compatibility | `wp_hash_password()` / `wp_check_password()` | ❌ Missing | P2 | `modules/auth/passwords.py` supports legacy phpass (`$P$`/`$H$`) only; add optional bcrypt verification so modern WP 6.8+ imports can log in and rehash to PBKDF2. |
+| WP 6.8+ bcrypt (`$wp$2y$`) password import compatibility | `wp_hash_password()` / `wp_check_password()` | 🟡 Partial | P2 | Optional `_verify_wp_bcrypt()` added in `modules/auth/passwords.py` (activates when `bcrypt` package is installed; add dependency & test if importing WP 6.8+ DBs). |
 | Admin Personal Options enforcement | `admin_color_scheme`, `rich_editing`, `comment_shortcuts`, `show_admin_bar_front` | 🔧 Stored Only | P2 | Saved in `py_users` by `admin_edit_user` but ignored everywhere in UI. Apply CSS color schemes, editor toggle, frontend admin bar, and shortcuts. |
-| Role Editor / Custom Roles API | `add_role()`, `remove_role()`, `get_role()` | ❌ Missing | P2 | Currently `ROLES` is a static dict in `modules/auth/permissions.py`. Move to DB-backed/hookable registry. |
+| Role Editor / Custom Roles API | `add_role()`, `remove_role()`, `get_role()` | ✅ Implemented | P2 | Added `register_role()`, `remove_role()`, and `auth.role_capabilities` filter (in-memory; smoke tested). |
 
 ---
 
@@ -234,7 +234,7 @@
 | **DataViews & DataForm Admin UI** (WP 6.5–7.2) | Sortable/filterable table + grid + list views with persistent view configs & schema-driven forms | ❌ Missing | P3 | Modern replacement for legacy list tables. |
 | **Command Palette** (WP 6.3+) | `Ctrl+K` / `Cmd+K` quick-jump navigation & action runner across admin/editor | ❌ Missing | P3 | Lightweight JS overlay consuming a JSON command registry. |
 | **Maintenance Mode** | `py_options.maintenance` flag already seeded in `init_db.py`! Return `503` + `Retry-After` to visitors while allowing admins through | ✅ Implemented | P1 | Enforced via `_MaintenanceMiddleware` in `app.py` (smoke tested). |
-| **Editor Access & Capability Filtering in `/py-admin`** | Editors/Authors/Contributors access allowed screens; hide unauthorized sidebar links | 🔧 Misaligned | P1 | Currently `manage_users` blocks editors from dashboard/posts/media/comments (`PROJECT_AUDIT.md` H8). |
+| **Editor Access & Capability Filtering in `/py-admin`** | Editors/Authors/Contributors access allowed screens; hide unauthorized sidebar links | ✅ Implemented | P1 | Implemented in `modules/admin/menu.py`, `modules/admin/routes.py`, and `templates/admin/index.html` (smoke tested). |
 | **Mobile-Responsive Admin Sidebar & Notices** | Dismissible notices, persistent per-user welcome/notice state, mobile drawer | 🟡 Partial | P2 | Basic CSS media query folds sidebar to 36px icons only. |
 
 ---

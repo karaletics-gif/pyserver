@@ -1,0 +1,25 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Delete User<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Delete User</h1>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<section class="card"><div class="inside">
+  <p>You have specified this user for deletion: <strong><?= target.name ?></strong> (<code><?= target.email ?></code>).</p>
+  <form method="POST" action="/py-admin/users/<?= target.id ?>/delete">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <?py if content_count: ?>
+      <p>This user owns <strong><?= content_count ?></strong> content item(s). What should be done with them?</p>
+      <div class="form-field"><label><input type="radio" name="content_mode" value="delete"> Delete all content</label></div>
+      <div class="form-field">
+        <label><input type="radio" name="content_mode" value="reassign" checked> Attribute all content to:</label>
+        <select name="reassign_to"><?py for u in others: ?><option value="<?= u.id ?>"><?= u.name ?> (<?= u.email ?>)</option><?py end ?></select>
+      </div>
+    <?py else: ?>
+      <p class="muted">This user does not own any posts or pages.</p>
+      <input type="hidden" name="content_mode" value="delete">
+    <?py end ?>
+    <button class="button button-primary" type="submit">Confirm Deletion</button>
+    <a class="button" href="/py-admin/users.py">Cancel</a>
+  </form>
+</div></section>
+<?py endblock ?>

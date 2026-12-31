@@ -83,25 +83,30 @@ def type_urls(slug: str) -> tuple[str, str]:
 
 def _builtin_items() -> list[dict]:
     items = [
-        menu_item("dashboard", "Dashboard", admin_url("index"), "\u2302", 2),
+        menu_item("dashboard", "Dashboard", admin_url("index"), "\u2302", 2, capability="edit_posts"),
         menu_item("media", "Media", admin_url("upload"), "\u25a3", 10, [
             submenu_item("Library", admin_url("upload"), "all"),
-            submenu_item("Add Media File", admin_url("media-new"), "new")]),
-        menu_item("comments", "Comments", admin_url("edit-comments"), "\u2709", 30),
-        menu_item("appearance", "Appearance", admin_url("themes"), "\u2726", 60),
+            submenu_item("Add Media File", admin_url("media-new"), "new")], capability="upload_files"),
+        menu_item("comments", "Comments", admin_url("edit-comments"), "\u2709", 30, capability="moderate_comments"),
+        menu_item("appearance", "Appearance", admin_url("themes"), "\u2726", 60, capability="switch_themes"),
         menu_item("users", "Users", admin_url("users"), "\u263a", 70, [
-            submenu_item("All Users", admin_url("users"), "all")]),
-        menu_item("tools", "Tools", admin_url("tools"), "\u2692", 80),
-        menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90),
+            submenu_item("All Users", admin_url("users"), "all"),
+            submenu_item("Add New User", admin_url("user-new"), "new"),
+            submenu_item("Profile", admin_url("profile"), "profile")], capability="list_users"),
+        menu_item("profile", "Profile", admin_url("profile"), "\u2603", 75, capability="read"),
+        menu_item("tools", "Tools", admin_url("tools"), "\u2692", 80, capability="manage_options"),
+        menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90, capability="manage_options"),
     ]
     for slug, config in get_post_types().items():
         if not config["show_in_menu"]:
             continue
         list_url, new_url = type_urls(slug)
+        cap = "edit_pages" if slug == "page" else "edit_posts"
         items.append(menu_item(
             type_key(slug), config["label"], list_url, config["icon"], config["menu_position"],
             [submenu_item(f"All {config['label']}", list_url, "all"),
              submenu_item(f"Add {config['singular']}", new_url, "new")],
+            capability=cap,
         ))
     return items
 
@@ -113,11 +118,14 @@ def _path(url: str) -> str:
 def build_menu(request, section: str, sub: str) -> list[dict]:
     items = hooks.apply_filters("admin.menu", _builtin_items(), request)
     visible = []
+    has_users = can(request.user, "list_users")
     for item in sorted(items, key=lambda i: i.get("position", 50)):
+        if item.get("key") == "profile" and has_users:
+            continue  # Already shown under Users submenu for admins
         if item.get("capability") and not can(request.user, item["capability"]):
             continue
         item["children"] = hooks.apply_filters("admin.submenu", item.get("children", []), item["key"], request)
-        item["active"] = item["key"] == section or _path(item["url"]) == request.path and "?" not in item["url"]
+        item["active"] = item["key"] == section or (_path(item["url"]) == request.path and "?" not in item["url"])
         for child in item["children"]:
             child["active"] = item["active"] and (child.get("key") == sub)
         visible.append(item)
@@ -127,16 +135,24 @@ def build_menu(request, section: str, sub: str) -> list[dict]:
 def build_bar(request, site_name: str, comment_count: int) -> tuple[list[dict], list[dict]]:
     new_children = []
     for slug, config in get_post_types().items():
-        if config["show_in_menu"]:
+        if not config["show_in_menu"]:
+            continue
+        cap = "edit_pages" if slug == "page" else "edit_posts"
+        if can(request.user, cap):
             new_children.append({"label": config["singular"], "url": type_urls(slug)[1]})
-    new_children.append({"label": "Media", "url": admin_url("media-new")})
+    if can(request.user, "upload_files"):
+        new_children.append({"label": "Media", "url": admin_url("media-new")})
+    if can(request.user, "create_users"):
+        new_children.append({"label": "User", "url": admin_url("user-new")})
     items = [
         bar_item("site", site_name, "/", position=10),
-        bar_item("comments", "\u2709", admin_url("edit-comments"), position=20, badge=comment_count),
-        bar_item("new", "+ New", "#", position=30, children=new_children),
-        bar_item("profile", f"Howdy, {request.user.name}", f"{ADMIN}/users/{request.user.id}/edit",
-                 align="right", position=90),
     ]
+    if can(request.user, "moderate_comments"):
+        items.append(bar_item("comments", "\u2709", admin_url("edit-comments"), position=20, badge=comment_count))
+    if new_children:
+        items.append(bar_item("new", "+ New", "#", position=30, children=new_children))
+    profile_url = f"{ADMIN}/users/{request.user.id}/edit" if can(request.user, "edit_users") else admin_url("profile")
+    items.append(bar_item("profile", f"Howdy, {request.user.name}", profile_url, align="right", position=90))
     items = hooks.apply_filters("admin.bar", items, request)
     ordered = sorted(items, key=lambda i: i.get("position", 50))
     return ([i for i in ordered if i.get("align", "left") != "right"],

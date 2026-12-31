@@ -1,31 +1,105 @@
 <?py extend("layout.html") ?>
 <?py block "title": ?>Users<?py endblock ?>
 <?py block "content": ?>
-<h1 class="heading">Users</h1>
+<h1 class="heading">Users <span class="count-pill"><?= total ?></span></h1>
+<?py if can_create: ?><a class="page-title-action" href="/py-admin/user-new.py">Add New User</a><?py end ?>
+
 <ul class="subsubsub">
   <?py for s in role_links: ?><li><a href="<?= s['url'] ?>"<?py if s['current']: ?> class="current"<?py end ?>><?= s['label'] ?> <span class="muted">(<?= s['count'] ?>)</span></a></li><?py end ?>
 </ul>
+
+<div class="tablenav">
+  <form method="GET" action="/py-admin/users.py" class="search-box">
+    <?py if role: ?><input type="hidden" name="role" value="<?= role ?>"><?py end ?>
+    <input type="search" name="s" value="<?= search ?>" aria-label="Search users" placeholder="Search name, email, username">
+    <select name="orderby" aria-label="Sort users">
+      <option value="created_at"<?py if sort == "created_at": ?> selected<?py end ?>>Oldest first</option>
+      <option value="-created_at"<?py if sort == "-created_at": ?> selected<?py end ?>>Newest first</option>
+      <option value="name"<?py if sort == "name": ?> selected<?py end ?>>Name A–Z</option>
+      <option value="-name"<?py if sort == "-name": ?> selected<?py end ?>>Name Z–A</option>
+      <option value="email"<?py if sort == "email": ?> selected<?py end ?>>Email A–Z</option>
+      <option value="role"<?py if sort == "role": ?> selected<?py end ?>>Role</option>
+    </select>
+    <button class="button">Filter</button>
+  </form>
+
+  <form method="POST" action="/py-admin/users.py" id="bulk-users-form" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="user_ids" id="bulk-user-ids" value="">
+    <select name="bulk_action" aria-label="Bulk actions">
+      <option value="">Bulk actions</option>
+      <option value="activate">Activate</option>
+      <option value="deactivate">Deactivate</option>
+      <?py if can_promote: ?>
+        <?py for r in role_options: ?><option value="role:<?= r ?>">Change role to <?= r ?></option><?py end ?>
+      <?py end ?>
+    </select>
+    <button class="button" type="submit">Apply</button>
+  </form>
+</div>
+
 <table class="wp-list-table">
-  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+  <thead>
+    <tr>
+      <th style="width:28px"><input type="checkbox" id="select-all-users" aria-label="Select all users"></th>
+      <th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Posts</th><th>Status</th><th>Actions</th>
+    </tr>
+  </thead>
   <tbody>
-  <?py for user in users: ?>
-  <tr>
-    <td class="title"><strong><a href="/py-admin/users/<?= user.id ?>/edit"><?= user.name ?></a></strong></td>
-    <td><?= user.email ?></td>
-    <td>
-      <form class="inline" method="POST" action="/admin/users/<?= user.id ?>/role">
-        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
-        <select name="role" aria-label="Role for <?= user.name ?>"><?py for role in role_options: ?><option value="<?= role ?>"<?py if role == user.role: ?> selected<?py end ?>><?= role ?></option><?py end ?></select>
-        <button class="button">Change</button>
-      </form>
-    </td>
-    <td><?py if user.active: ?>Active<?py else: ?>Inactive<?py end ?></td>
-    <td>
-      <a href="/py-admin/users/<?= user.id ?>/edit">Edit</a> |
-      <form class="inline" method="POST" action="/admin/users/<?= user.id ?>/toggle"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button class="button-link-delete"><?py if user.active: ?>Deactivate<?py else: ?>Activate<?py end ?></button></form>
-    </td>
-  </tr>
+  <?py if users: ?>
+    <?py for user in users: ?>
+    <tr>
+      <td><input type="checkbox" class="user-cb" value="<?= user.id ?>" aria-label="Select <?= user.name ?>"></td>
+      <td class="title"><strong><a href="/py-admin/users/<?= user.id ?>/edit"><?= user.name ?></a></strong></td>
+      <td><?= user.user_login or user.email ?></td>
+      <td><?= user.email ?></td>
+      <td>
+        <form class="inline" method="POST" action="/admin/users/<?= user.id ?>/role">
+          <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+          <select name="role" aria-label="Role for <?= user.name ?>"><?py for r in role_options: ?><option value="<?= r ?>"<?py if r == user.role: ?> selected<?py end ?>><?= r ?></option><?py end ?></select>
+          <button class="button">Change</button>
+        </form>
+      </td>
+      <td><?= post_counts.get(user.id, 0) ?></td>
+      <td><?py if user.active: ?>Active<?py else: ?>Inactive<?py end ?></td>
+      <td>
+        <a href="/py-admin/users/<?= user.id ?>/edit">Edit</a> |
+        <form class="inline" method="POST" action="/admin/users/<?= user.id ?>/toggle"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button class="button-link-delete"><?py if user.active: ?>Deactivate<?py else: ?>Activate<?py end ?></button></form>
+        <?py if can_delete and user.id != current_user.id: ?> | <a href="/py-admin/users/<?= user.id ?>/delete" class="button-link-delete">Delete</a><?py end ?>
+      </td>
+    </tr>
+    <?py end ?>
+  <?py else: ?>
+    <tr><td colspan="8">No users found.</td></tr>
   <?py end ?>
   </tbody>
 </table>
+
+<div class="tablenav">
+  <span class="muted">Page <?= paged ?> of <?= pages ?> (<?= total ?> users)</span>
+  <span>
+    <?py if prev_url: ?><a class="button" href="<?= prev_url ?>">&lsaquo; Previous</a><?py end ?>
+    <?py if next_url: ?><a class="button" href="<?= next_url ?>">Next &rsaquo;</a><?py end ?>
+  </span>
+</div>
+
+<script>
+(function () {
+  var all = document.getElementById("select-all-users");
+  var form = document.getElementById("bulk-users-form");
+  var hidden = document.getElementById("bulk-user-ids");
+  if (all) {
+    all.addEventListener("change", function () {
+      document.querySelectorAll(".user-cb").forEach(function (cb) { cb.checked = all.checked; });
+    });
+  }
+  if (form) {
+    form.addEventListener("submit", function () {
+      var ids = [];
+      document.querySelectorAll(".user-cb:checked").forEach(function (cb) { ids.push(cb.value); });
+      hidden.value = ids.join(",");
+    });
+  }
+})();
+</script>
 <?py endblock ?>

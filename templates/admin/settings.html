@@ -8,6 +8,11 @@
     <?py for key, label, value in settings_fields: ?>
     <div class="form-field"><label for="<?= key ?>"><?= label ?></label><input type="text" id="<?= key ?>" name="<?= key ?>" class="regular-text" value="<?= value ?>"></div>
     <?py end ?>
+    <input type="hidden" name="users_can_register_present" value="1">
+    <div class="form-field"><label><input type="checkbox" name="users_can_register" value="1"<?py if locals().get("users_can_register", True): ?> checked<?py end ?>> Anyone can register (Membership)</label></div>
+    <div class="form-field"><label for="default_role">New User Default Role</label>
+      <select id="default_role" name="default_role"><?py for r in locals().get("register_role_options", ["member", "subscriber"]): ?><option value="<?= r ?>"<?py if locals().get("default_role", "member") == r: ?> selected<?py end ?>><?= r.title() ?></option><?py end ?></select>
+    </div>
     <button class="button button-primary">Save Changes</button>
   </form>
 </div></section>

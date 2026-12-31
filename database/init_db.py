@@ -297,6 +297,12 @@ def _migrate_imported_roles() -> None:
             role = "admin"
         elif "editor" in caps:
             role = "editor"
+        elif "author" in caps:
+            role = "author"
+        elif "contributor" in caps:
+            role = "contributor"
+        elif "subscriber" in caps:
+            role = "subscriber"
         else:
             role = "member"
         conn.execute("UPDATE py_users SET role = ? WHERE id = ?", (role, row["user_id"]))

@@ -8,15 +8,15 @@
     <div class="inside">
       <ul class="glance">
         <li><a href="/py-admin/edit.py"><?= stats["posts"] ?> Posts</a></li>
-        <li><a href="/py-admin/edit.py?post_type=page"><?= stats["pages"] ?> Pages</a></li>
+        <?py if locals().get("can_pages"): ?><li><a href="/py-admin/edit.py?post_type=page"><?= stats["pages"] ?> Pages</a></li><?py end ?>
         <li><a href="/py-admin/edit.py?post_status=published"><?= stats["published"] ?> Published</a></li>
         <li><a href="/py-admin/edit.py?post_status=draft"><?= stats["drafts"] ?> Drafts</a></li>
-        <li><a href="/py-admin/upload.py"><?= stats["media"] ?> Media files</a></li>
-        <li><a href="/py-admin/edit-comments.py"><?= stats["comments"] ?> Comments</a></li>
+        <?py if locals().get("can_media"): ?><li><a href="/py-admin/upload.py"><?= stats["media"] ?> Media files</a></li><?py end ?>
+        <?py if locals().get("can_comments"): ?><li><a href="/py-admin/edit-comments.py"><?= stats["comments"] ?> Comments</a></li><?py end ?>
         <?py for t in type_counts: ?><li><a href="<?= t['url'] ?>"><?= t['count'] ?> <?= t['label'] ?></a></li><?py end ?>
-        <li><a href="/py-admin/users.py"><?= stats["users"] ?> Users</a></li>
+        <?py if locals().get("can_users"): ?><li><a href="/py-admin/users.py"><?= stats["users"] ?> Users</a></li><?py end ?>
       </ul>
-      <p class="muted">Theme: <a href="/py-admin/themes.py"><?= active_theme.name ?></a></p>
+      <p class="muted">Theme: <?py if locals().get("can_themes"): ?><a href="/py-admin/themes.py"><?= active_theme.name ?></a><?py else: ?><?= active_theme.name ?><?py end ?></p>
     </div>
   </section>
 

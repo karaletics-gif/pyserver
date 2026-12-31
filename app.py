@@ -49,7 +49,7 @@ log = get_logger("app")
 # ── Auth ──────────────────────────────────────────────────────────────────────
 from cms.middleware  import AuthMiddleware
 from modules.auth.sessions    import sessions
-from modules.auth.permissions import require_login, require_capability, can, ROLE_HIERARCHY
+from modules.auth.permissions import require_login, require_capability, can, ROLE_HIERARCHY, SELF_REGISTER_ROLES
 from modules.auth.service     import (
     register as auth_register,
     login    as auth_login,
@@ -246,6 +246,9 @@ def edit_post(request: Request, slug: str) -> Response:
     except NotFoundError:
         return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
 
+    if not can(request.user, "edit_post", post):
+        return Response.html("<h1>403 – Forbidden</h1><p>You do not have permission to edit this post.</p>", status=403)
+
     if request.method == "GET":
         ctx = _editor_ctx(request, post=post, editing=True)
         from blocks.flash import get_flash as _gf
@@ -258,9 +261,9 @@ def edit_post(request: Request, slug: str) -> Response:
 
     action = request.form.get("action", "save")
     new_status = None
-    if action == "publish" and can(request.user, "publish_post"):
+    if action == "publish" and can(request.user, "publish_post", post):
         new_status = "published"
-    elif action in ("unpublish", "draft") and can(request.user, "publish_post"):
+    elif action in ("unpublish", "draft") and can(request.user, "publish_post", post):
         new_status = "draft"
     submitted_title = request.form.get("title", "").strip()
     submitted_body  = request.form.get("body", "").strip()
@@ -285,10 +288,12 @@ def edit_post(request: Request, slug: str) -> Response:
         return Response.html(theme_render("editor", request, ctx))
 
 @router.post("/posts/<slug>/delete")
-@require_capability("delete_post")
+@require_capability("delete_posts")
 def delete_post_route(request: Request, slug: str) -> Response:
     try:
         post = get_post_by_slug(slug)
+        if not can(request.user, "delete_post", post):
+            return Response.html("<h1>403 – Forbidden</h1><p>You do not have permission to delete this post.</p>", status=403)
         svc_delete_post(post.id)
         return _redirect_with_flash("/dashboard", "Post deleted.")
     except NotFoundError:
@@ -299,6 +304,8 @@ def delete_post_route(request: Request, slug: str) -> Response:
 def restore_revision_route(request: Request, slug: str) -> Response:
     try:
         post     = get_post_by_slug(slug)
+        if not can(request.user, "edit_post", post):
+            return Response.html("<h1>403 – Forbidden</h1><p>You do not have permission to edit this post.</p>", status=403)
         rev_no   = int(request.form.get("revision", 0))
         restored = restore_revision(post.id, rev_no, restored_by=request.user.id)
         return _redirect_with_flash(f"/posts/{restored.slug}/edit", f"Restored to revision {rev_no}.")
@@ -351,7 +358,9 @@ def cms_page(request: Request, slug: str) -> Response:
 
 @router.any("/login")
 def login_page(request: Request) -> Response:
-    if request.user: return Response.redirect("/dashboard")
+    from modules.auth.login_page import safe_next
+    next_url = safe_next(request.query_string.get("next") or request.form.get("next"))
+    if request.user: return Response.redirect(next_url or "/dashboard")
     if request.method == "GET":
         resp = Response.html("")
         tok = issue_anon_csrf(request, resp)
@@ -363,13 +372,21 @@ def login_page(request: Request) -> Response:
     except AuthError as e:
         return Response.html(admin_render("login.html", request,
                                           {"error": str(e), "prefill_email": email}))
-    resp = Response.redirect("/dashboard")
+    resp = Response.redirect(next_url or "/dashboard")
     resp.set_cookie(sessions.make_cookie(token, request=request))
     return resp
 
 @router.any("/register")
 def register_page(request: Request) -> Response:
     if request.user: return Response.redirect("/dashboard")
+    can_reg = str(Setting.get_value("users_can_register", "1")) in ("1", "true", "yes")
+    if not can_reg:
+        return Response.html(
+            admin_render("login.html", request, {
+                "error": "User registration is currently disabled.", "prefill_email": "",
+            }),
+            status=403,
+        )
     if request.method == "GET":
         resp = Response.html("")
         tok = issue_anon_csrf(request, resp)
@@ -379,9 +396,11 @@ def register_page(request: Request) -> Response:
     name  = request.form.get("name","")
     email = request.form.get("email","")
     pw    = request.form.get("password","")
+    configured_role = str(Setting.get_value("default_role", "member") or "member").lower()
+    role = configured_role if configured_role in SELF_REGISTER_ROLES else "member"
     try:
         auth_register(
-            name, email, pw,
+            name, email, pw, role=role,
             allow_weak_password=request.form.get("allow_weak_password") == "1",
         )
         user, token = auth_login(email, pw)
@@ -535,6 +554,8 @@ def admin_toggle_user(request: Request, uid: str) -> Response:
         u = QuerySet(User).get(id=int(uid))
         if u.id == request.user.id and u.active:
             return _redirect_with_flash("/py-admin/users.py", "You cannot deactivate your own account.", "err")
+        if u.role == "admin" and u.active and QuerySet(User).filter(role="admin", active=1).count() <= 1:
+            return _redirect_with_flash("/py-admin/users.py", "Cannot deactivate the last active administrator.", "err")
         u.active = 0 if u.active else 1
         u.save()
         if not u.active: sessions.delete_for_user(u.id)
@@ -558,6 +579,11 @@ def admin_save_settings(request: Request) -> Response:
     for key in ("site_name", "site_tagline"):
         val = request.form.get(key)
         if val is not None: Setting.set_value(key, val.strip())
+    if "users_can_register_present" in request.form:
+        Setting.set_value("users_can_register", "1" if request.form.get("users_can_register") == "1" else "0")
+    dr = request.form.get("default_role")
+    if dr and dr.strip().lower() in SELF_REGISTER_ROLES:
+        Setting.set_value("default_role", dr.strip().lower())
     return _redirect_with_flash("/py-admin/options-general.py", "Settings saved.")
 
 @router.post("/admin/theme")

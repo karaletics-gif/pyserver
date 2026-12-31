@@ -1,0 +1,31 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Profile<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Profile</h1>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<section class="card"><h2>Your Details</h2><div class="inside">
+  <form method="POST" action="/py-admin/profile.py">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <div class="form-field"><label>Username</label><input type="text" class="regular-text" value="<?= profile_user.user_login or profile_user.email ?>" disabled></div>
+    <div class="form-field"><label for="first_name">First Name</label><input type="text" id="first_name" name="first_name" class="regular-text" value="<?= profile_user.first_name or '' ?>"></div>
+    <div class="form-field"><label for="last_name">Last Name</label><input type="text" id="last_name" name="last_name" class="regular-text" value="<?= profile_user.last_name or '' ?>"></div>
+    <div class="form-field"><label for="nickname">Nickname</label><input type="text" id="nickname" name="nickname" class="regular-text" value="<?= profile_user.nickname or profile_user.name ?>" required></div>
+    <div class="form-field"><label for="display_name">Display Name</label><input type="text" id="display_name" name="display_name" class="regular-text" value="<?= profile_user.display_name or profile_user.name ?>" required></div>
+    <div class="form-field"><label for="email">Email</label><input type="email" id="email" name="email" class="regular-text" value="<?= profile_user.email ?>" required></div>
+    <div class="form-field"><label for="user_url">Website</label><input type="text" id="user_url" name="user_url" class="regular-text" value="<?= profile_user.user_url or '' ?>"></div>
+    <div class="form-field"><label for="bio">Biographical Info</label><textarea id="bio" name="bio" rows="4"><?= profile_user.bio or '' ?></textarea></div>
+    <div class="form-field"><label><input type="checkbox" name="show_admin_bar_front" value="1"<?py if profile_user.show_admin_bar_front: ?> checked<?py end ?>> Show Toolbar when viewing site</label></div>
+    <button class="button button-primary">Update Profile</button>
+    <a class="button" href="/account/password">Change Password</a>
+  </form>
+</div></section>
+
+<section class="card"><h2>Sessions</h2><div class="inside">
+  <p>Active sessions for your account: <strong><?= session_count ?></strong></p>
+  <form method="POST" action="/py-admin/profile.py">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="action" value="logout_others">
+    <button class="button">Log Out Everywhere Else</button>
+  </form>
+</div></section>
+<?py endblock ?>

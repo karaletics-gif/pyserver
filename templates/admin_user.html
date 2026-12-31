@@ -32,7 +32,7 @@
   </aside>
   <main class="main">
     <p class="crumb"><a href="/py-admin/index.py">Dashboard</a> › <a href="/py-admin/users.py">Users</a></p>
-    <div class="heading"><h1>Edit User <?= edit_user.display_name or edit_user.name ?></h1></div>
+    <div class="heading"><h1>Edit User <?= edit_user.display_name or edit_user.name ?></h1><a class="button" href="/py-admin/user-new.py">Add New</a></div>
     <?py if profile_saved: ?><div class="notice"><p><strong>User updated.</strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
     <?py if profile_error: ?><div class="notice error"><p><strong><?= profile_error ?></strong></p><a href="/py-admin/users.py">← Back to Users</a></div><?py end ?>
     <form method="POST" action="/py-admin/users/<?= edit_user.id ?>/edit">

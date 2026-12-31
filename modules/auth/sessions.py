@@ -106,13 +106,25 @@ class SessionStore:
         with self._lock:
             self._store.pop(token, None)
 
-    def delete_for_user(self, user_id: int) -> int:
-        """Invalidate all sessions belonging to *user_id*. Returns count."""
+    def delete_for_user(self, user_id: int, exclude_token: str | None = None) -> int:
+        """Invalidate sessions belonging to *user_id* (optionally keeping *exclude_token*)."""
         with self._lock:
-            victims = [t for t, d in self._store.items() if d.get("user_id") == user_id]
+            victims = [
+                t for t, d in self._store.items()
+                if d.get("user_id") == user_id and t != exclude_token
+            ]
             for t in victims:
                 del self._store[t]
             return len(victims)
+
+    def count_for_user(self, user_id: int) -> int:
+        """Return number of active in-memory sessions for *user_id*."""
+        now = time.time()
+        with self._lock:
+            return sum(
+                1 for d in self._store.values()
+                if d.get("user_id") == user_id and now - d["_created"] <= self._ttl
+            )
 
     def update_for_user(self, user_id: int, **data: Any) -> int:
         """Update all active sessions belonging to *user_id*. Returns count."""

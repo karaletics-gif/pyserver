@@ -1,0 +1,22 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Add New User<?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Add New User</h1>
+<a class="page-title-action" href="/py-admin/users.py">Back to Users</a>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<section class="card"><div class="inside">
+  <form method="POST" action="/py-admin/user-new.py">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <div class="form-field"><label for="username">Username (optional, defaults to email)</label><input type="text" id="username" name="username" class="regular-text" value="<?= form.get('username', '') ?>"></div>
+    <div class="form-field"><label for="name">Full Name</label><input type="text" id="name" name="name" class="regular-text" value="<?= form.get('name', '') ?>" required></div>
+    <div class="form-field"><label for="email">Email</label><input type="email" id="email" name="email" class="regular-text" value="<?= form.get('email', '') ?>" required></div>
+    <div class="form-field"><label for="password">Password</label><input type="password" id="password" name="password" class="regular-text" required></div>
+    <div class="form-field"><label><input type="checkbox" name="allow_weak_password" value="1"<?py if form.get('allow_weak_password') == '1': ?> checked<?py end ?>> Confirm use of weak password (min 8 chars)</label></div>
+    <div class="form-field"><label for="role">Role</label>
+      <select id="role" name="role"><?py for r in role_options: ?><option value="<?= r ?>"<?py if form.get('role', 'member') == r: ?> selected<?py end ?>><?= r.title() ?></option><?py end ?></select>
+    </div>
+    <div class="form-field"><label for="bio">Bio</label><textarea id="bio" name="bio" rows="3"><?= form.get('bio', '') ?></textarea></div>
+    <button class="button button-primary">Add New User</button>
+  </form>
+</div></section>
+<?py endblock ?>

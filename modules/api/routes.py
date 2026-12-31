@@ -180,7 +180,7 @@ def register_api_routes(router: Router, loader=None) -> None:
         except NotFoundError:
             return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
 
-        if not post.is_published and not can(request.user, "write_post"):
+        if not post.is_published and not can(request.user, "read_post", post):
             return _json_err("Post not found.", "NOT_FOUND", 404)
 
         return Response.json({"data": _post_to_dict_full(post)})
@@ -239,6 +239,9 @@ def register_api_routes(router: Router, loader=None) -> None:
         except NotFoundError:
             return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
 
+        if not can(request.user, "edit_post", post):
+            return _json_err("You do not have permission to edit this post.", "FORBIDDEN", 403)
+
         raw = request.json
         if raw is None:
             body = {}
@@ -249,7 +252,7 @@ def register_api_routes(router: Router, loader=None) -> None:
 
         new_status = body.get("status")
         if new_status is not None and new_status != post.status:
-            if not can(request.user, "publish_post"):
+            if not can(request.user, "publish_post", post):
                 return _json_err("Requires publish_post capability.", "FORBIDDEN", 403)
 
         try:
@@ -277,14 +280,16 @@ def register_api_routes(router: Router, loader=None) -> None:
 
     def api_delete_post_handler(request: Request, slug: str) -> Response:
         if err := _require_auth(request):      return err
-        if err := _require_cap(request, "delete_post"): return err
 
         try:
             post = get_post_by_slug(slug)
-            delete_post(post.id)
         except NotFoundError:
             return _json_err(f"Post '{slug}' not found.", "NOT_FOUND", 404)
 
+        if not can(request.user, "delete_post", post):
+            return _json_err("You do not have permission to delete this post.", "FORBIDDEN", 403)
+
+        delete_post(post.id)
         return Response.json({"deleted": True, "slug": slug})
 
     # ── Search ────────────────────────────────────────────────────────────────

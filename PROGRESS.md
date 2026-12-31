@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 13/13 Suites Passing)
+## Test Suite Status (All Green — 14/14 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -20,6 +20,23 @@
 | Post Editor | `python test_post_editor.py` | PASS (`0`) |
 | Final E2E | `python test_final.py` | PASS (`0`) |
 | **Phase 0 Smoke** | **`python tests/smoke_phase0.py`** | **PASS (`0`, 40/40 checks)** |
+| **Phase 1.1 Roles & Users Smoke** | **`python tests/smoke_phase1_roles_users.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.1 — Roles, Capabilities & User CRUD)
+
+- [x] Full WordPress single-site role matrix (`admin`, `editor`, `author`, `contributor`, `subscriber`, `member`) + 40+ granular capabilities + dynamic `register_role()`/`remove_role()` + `auth.role_capabilities` filter (`modules/auth/permissions.py`) — smoke tested
+- [x] Object-level ownership / `meta_cap` checks (`edit_post`, `delete_post`, `read_post`, `publish_post`, `edit_user`, `delete_user`) enforced in `app.py`, `modules/admin/routes.py`, and `modules/api/routes.py` (`author` can't edit/delete others' posts; `contributor` can't edit published or upload media) — smoke tested
+- [x] Capability-gated `/py-admin`, capability-filtered sidebar menu, admin bar, and dashboard At a Glance cards (`modules/admin/menu.py`, `modules/admin/routes.py`, `templates/admin/index.html`) — smoke tested
+- [x] Admin User CRUD: `/py-admin/user-new.py`, `/py-admin/users/<uid>/delete` with transactional content reassignment or cascade delete, last-admin & self-lockout guards (`modules/admin/routes.py`, `modules/auth/service.py`, `templates/admin/user_new.html`, `templates/admin/user_delete.html`) — smoke tested
+- [x] Upgraded `/py-admin/users.py`: search by name/email/username, sort, pagination, post counts, bulk activate/deactivate/role change (`templates/admin/users.html`, `modules/auth/service.py::list_users`) — smoke tested
+- [x] Self-service `/py-admin/profile.py` for all logged-in roles + "Log Out Everywhere Else" (`SessionStore.delete_for_user(exclude_token=...)`, `count_for_user()`) (`templates/admin/profile.html`) — smoke tested
+- [x] Username (`user_login`) OR email login on `/login` & `/py-login` + safe `?next=` redirect on `/login` (`modules/auth/service.py`, `app.py`, `templates/login.html`, `modules/auth/login_page.py`) — smoke tested
+- [x] `POST /py-admin/options-general.py` + `users_can_register` membership toggle (closes `/register` with `403`) + `default_role` selector (restricted to non-privileged roles) (`app.py`, `modules/admin/routes.py`, `templates/admin/settings.html`) — smoke tested
+- [x] Optional WP 6.8+ bcrypt (`$wp$2y$` SHA-384 pre-hash) verification hook in `modules/auth/passwords.py` (gracefully skips if `bcrypt` package not installed)
+- [x] WordPress role migration maps `author`, `contributor`, and `subscriber` accurately (`database/init_db.py`)
+- [x] Fixed `Add New` link in `templates/admin_user.html` → `/py-admin/user-new.py`
 
 ---
 
@@ -70,12 +87,12 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1: Core Single-Site CMS Parity
-1. [ ] **Full Roles & Granular Capabilities** (`author`, `contributor`, `subscriber`, `meta_cap` ownership checks, admin `user-new.py`, user delete/reassign, bulk actions, search/sort/paginate users, unified `/login` ↔ `/py-login`, `/py-admin` editor access with sidebar capability filtering)
-2. [ ] **Taxonomies** (`cms/taxonomy/service.py`, Categories & Tags CRUD at `/py-admin/edit-tags.py`, editor assignment UI, public `/category/<slug>` & `/tag/<slug>` archives, custom `register_taxonomy()`)
-3. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
-4. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
-5. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
+### Next Batch — Phase 1.2+: Remaining Core Single-Site CMS Parity
+1. [ ] **Taxonomies** (`cms/taxonomy/service.py`, Categories & Tags CRUD at `/py-admin/edit-tags.py`, editor assignment UI, public `/category/<slug>` & `/tag/<slug>` archives, custom `register_taxonomy()`)
+2. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
+3. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
+4. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
+5. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
 6. [ ] **Comments System** (public submission, threaded replies, moderation queue Approve/Pending/Spam/Trash/Reply/Edit, spam/moderation rules, rate limit, email notifications)

@@ -64,8 +64,8 @@ def login_url(request) -> str:
 
 def _default_fields(form: dict) -> list[dict]:
     return [
-        {"name": "email", "label": "Email address", "type": "email",
-         "placeholder": "you@example.com", "autocomplete": "email",
+        {"name": "email", "label": "Email or username", "type": "text",
+         "placeholder": "you@example.com or username", "autocomplete": "username",
          "required": True, "value": form.get("email", "")},
         {"name": "password", "label": "Password", "type": "password",
          "placeholder": "", "autocomplete": "current-password",

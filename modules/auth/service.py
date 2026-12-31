@@ -13,10 +13,10 @@ Public API
 
 from __future__ import annotations
 
-from database.orm             import QuerySet
+from database.orm             import QuerySet, transaction
 from cms.users.model      import User
 from modules.auth.passwords   import hash_password, verify_password, needs_rehash, validate_password
-from modules.auth.permissions import is_valid_role, ROLE_HIERARCHY
+from modules.auth.permissions import is_valid_role, normalize_role, ROLE_HIERARCHY
 from modules.auth.sessions    import sessions
 
 
@@ -38,6 +38,7 @@ def register(
     *,
     role:     str = "member",
     bio:      str = "",
+    username: str = "",
     allow_weak_password: bool = False,
 ) -> User:
     """
@@ -48,6 +49,8 @@ def register(
     # ── Validate ──────────────────────────────────────────────────────
     name  = name.strip()
     email = email.strip().lower()
+    role  = normalize_role(role)
+    username = (username or "").strip().lower()
 
     if not name:
         raise RegistrationError("Name is required.")
@@ -63,15 +66,18 @@ def register(
     # ── Uniqueness check ──────────────────────────────────────────────
     if QuerySet(User).filter(email=email).exists():
         raise RegistrationError(f"An account with email {email!r} already exists.")
+    if username and QuerySet(User).filter(user_login=username).exists():
+        raise RegistrationError(f"Username {username!r} is already taken.")
 
     # ── Persist ───────────────────────────────────────────────────────
     user = User.objects.create(
-        name     = name,
-        email    = email,
-        password = hash_password(password),
-        role     = role,
-        bio      = bio,
-        active   = 1,
+        name       = name,
+        email      = email,
+        user_login = username or email,
+        password   = hash_password(password),
+        role       = role,
+        bio        = bio,
+        active     = 1,
     )
     return user
 
@@ -80,16 +86,24 @@ def register(
 
 def login(email: str, password: str, request=None) -> tuple[User, str]:
     """
-    Verify credentials and create a session.
+    Verify credentials (email OR user_login username) and create a session.
 
     Returns (user, session_token).
     Raises AuthError on any failure (deliberately vague to prevent enumeration).
     """
-    email = (email or "").strip().lower()
+    identifier = (email or "").strip().lower()
 
+    user = None
     try:
-        user = QuerySet(User).get(email=email)
+        user = QuerySet(User).get(email=identifier)
     except (User.DoesNotExist, User.MultipleObjectsReturned):
+        if identifier and "@" not in identifier:
+            try:
+                user = QuerySet(User).get(user_login=identifier)
+            except (User.DoesNotExist, User.MultipleObjectsReturned):
+                user = None
+
+    if user is None:
         # Constant-time: always hash even if no user found
         hash_password("dummy_constant_time_work")
         raise AuthError("Invalid email or password.")
@@ -206,7 +220,8 @@ def update_role(
     without requiring re-login.
     """
     from modules.auth.permissions import can
-    if not can(changed_by, "manage_roles"):
+    new_role = normalize_role(new_role)
+    if not can(changed_by, "manage_roles") and not can(changed_by, "promote_users"):
         raise AuthError("You do not have permission to change roles.")
     if not is_valid_role(new_role):
         raise AuthError(f"Unknown role: {new_role!r}")
@@ -216,6 +231,11 @@ def update_role(
     except User.DoesNotExist:
         raise AuthError(f"User id={user_id} not found.")
 
+    if user.role == "admin" and new_role != "admin":
+        active_admins = QuerySet(User).filter(role="admin", active=1).count()
+        if user.active and active_admins <= 1:
+            raise AuthError("Cannot demote the last active administrator.")
+
     user.role = new_role
     user.save()
 
@@ -223,3 +243,97 @@ def update_role(
     sessions.update_for_user(user_id, role=new_role)
 
     return user
+
+
+def delete_user(
+    user_id: int,
+    deleted_by: User,
+    reassign_to: int | None = None,
+) -> int:
+    """
+    Delete a user account safely inside a transaction.
+    Reassigns posts to *reassign_to* if given, otherwise deletes their posts and revisions.
+    Returns number of affected posts.
+    """
+    from cms.content.models import Post, PostRevision
+    from database.py_schema import UserMeta
+    from modules.auth.permissions import can
+
+    if not can(deleted_by, "delete_users"):
+        raise AuthError("You do not have permission to delete users.")
+    if deleted_by.id == user_id:
+        raise AuthError("You cannot delete your own account.")
+
+    try:
+        target = QuerySet(User).get(id=user_id)
+    except User.DoesNotExist:
+        raise AuthError(f"User id={user_id} not found.")
+
+    if target.role == "admin" and target.active:
+        if QuerySet(User).filter(role="admin", active=1).count() <= 1:
+            raise AuthError("Cannot delete the last active administrator.")
+
+    if reassign_to is not None:
+        if reassign_to == user_id:
+            raise AuthError("Cannot reassign content to the user being deleted.")
+        if not QuerySet(User).filter(id=reassign_to).exists():
+            raise AuthError("Reassignment target user does not exist.")
+
+    with transaction():
+        posts = QuerySet(Post).filter(author_id=user_id).all()
+        affected = len(posts)
+        if reassign_to is not None:
+            QuerySet(Post).filter(author_id=user_id).update(author_id=reassign_to)
+        else:
+            for post in posts:
+                QuerySet(PostRevision).filter(post_id=post.id).delete()
+            QuerySet(Post).filter(author_id=user_id).delete()
+        QuerySet(UserMeta).filter(user_id=user_id).delete()
+        target.delete()
+
+    sessions.delete_for_user(user_id)
+    return affected
+
+
+def list_users(
+    *,
+    role: str = "",
+    search: str = "",
+    sort: str = "created_at",
+    page: int = 1,
+    per_page: int = 20,
+) -> tuple[list[User], int, dict[str, int], dict[int, int]]:
+    """
+    Paginated, searchable, sortable user listing.
+    Returns (page_users, total_filtered, counts_by_role, post_counts_by_user_id).
+    """
+    from cms.content.models import Post
+
+    allowed_sorts = {"name", "-name", "email", "-email", "role", "-role", "created_at", "-created_at"}
+    order = sort if sort in allowed_sorts else "created_at"
+    everyone = QuerySet(User).order_by(order).all()
+
+    counts: dict[str, int] = {"": len(everyone)}
+    for r in ROLE_HIERARCHY:
+        counts[r] = sum(1 for u in everyone if u.role == r)
+
+    filtered = [u for u in everyone if not role or u.role == role]
+    needle = search.strip().lower()
+    if needle:
+        filtered = [
+            u for u in filtered
+            if needle in (u.name or "").lower()
+            or needle in (u.email or "").lower()
+            or needle in (u.user_login or "").lower()
+        ]
+
+    total = len(filtered)
+    page = max(1, page)
+    per_page = max(1, min(100, per_page))
+    sliced = filtered[(page - 1) * per_page: page * per_page]
+
+    post_counts: dict[int, int] = {}
+    for p in QuerySet(Post).filter(content_type="post").all():
+        post_counts[p.author_id] = post_counts.get(p.author_id, 0) + 1
+
+    return sliced, total, counts, post_counts

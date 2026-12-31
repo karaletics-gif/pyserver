@@ -85,7 +85,10 @@ def verify_password(plaintext: str, stored: str) -> bool:
     """
     m = _STORED_RE.match(stored or "")
     if not m:
-        return _verify_phpass(plaintext, stored or "")
+        raw = stored or ""
+        if raw.startswith("$wp$2y$") or raw.startswith("$2y$") or raw.startswith("$2b$") or raw.startswith("$2a$"):
+            return _verify_wp_bcrypt(plaintext, raw)
+        return _verify_phpass(plaintext, raw)
 
     try:
         iterations = int(m.group(1))
@@ -96,6 +99,24 @@ def verify_password(plaintext: str, stored: str) -> bool:
 
     actual = _pbkdf2(plaintext.encode(), salt, iterations)
     return hmac.compare_digest(actual, expected)
+
+
+def _verify_wp_bcrypt(plaintext: str, stored: str) -> bool:
+    """Verify WordPress 6.8+ bcrypt ($wp$2y$ with SHA-384 pre-hash) if bcrypt is installed."""
+    try:
+        import bcrypt
+    except ImportError:
+        return False
+    try:
+        if stored.startswith("$wp$"):
+            prehashed = base64.b64encode(
+                hashlib.sha384(plaintext.encode("utf-8")).digest()
+            )
+            bcrypt_hash = stored[3:].encode("ascii")
+            return bcrypt.checkpw(prehashed, bcrypt_hash)
+        return bcrypt.checkpw(plaintext.encode("utf-8"), stored.encode("ascii"))
+    except Exception:
+        return False
 
 
 def _verify_phpass(plaintext: str, stored: str) -> bool:

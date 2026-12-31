@@ -26,7 +26,14 @@ from cms.users.model import User
 from database.orm import QuerySet, _utc_now
 from database.py_schema import Comment
 from modules.admin.menu import build_bar, build_menu, type_key, type_urls
-from modules.auth.permissions import ROLE_HIERARCHY, can, require_capability
+from modules.auth.permissions import (
+    ROLE_HIERARCHY, SELF_REGISTER_ROLES, can, require_capability,
+)
+from modules.auth.service import (
+    AuthError, RegistrationError, delete_user as svc_delete_user,
+    list_users as svc_list_users, register as auth_register, update_role,
+)
+from modules.auth.sessions import sessions
 
 ADMIN = "/py-admin"
 PER_PAGE = 20
@@ -86,24 +93,28 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     # ── Dashboard ────────────────────────────────────────────────────────────
 
     @router.get(ADMIN)
-    @require_capability("manage_users")
+    @require_capability("edit_posts")
     def admin_root(request: Request) -> Response:
         return dashboard(request)
 
     @router.get(url("index"))
-    @require_capability("manage_users")
+    @require_capability("edit_posts")
     def dashboard(request: Request) -> Response:
-        posts = QuerySet(Post).filter(content_type="post").order_by("-created_at").all()
+        all_posts = QuerySet(Post).filter(content_type="post").order_by("-created_at").all()
+        if not can(request.user, "edit_others_posts"):
+            posts = [p for p in all_posts if p.author_id == request.user.id]
+        else:
+            posts = all_posts
         return page(
             request, "index.html", "dashboard",
             stats={
                 "posts": len(posts),
                 "published": sum(1 for p in posts if p.status == "published"),
                 "drafts": sum(1 for p in posts if p.status == "draft"),
-                "pages": QuerySet(Post).filter(content_type="page").count(),
-                "users": QuerySet(User).count(),
-                "comments": QuerySet(Comment).count(),
-                "media": QuerySet(Post).filter(content_type="attachment").count(),
+                "pages": QuerySet(Post).filter(content_type="page").count() if can(request.user, "edit_pages") else 0,
+                "users": QuerySet(User).count() if can(request.user, "list_users") else 0,
+                "comments": QuerySet(Comment).count() if can(request.user, "moderate_comments") else 0,
+                "media": QuerySet(Post).filter(content_type="attachment").count() if can(request.user, "upload_files") else 0,
             },
             recent_posts=posts[:6],
             type_counts=[
@@ -111,20 +122,29 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
                  "url": type_urls(slug)[0]}
                 for slug, cfg in get_post_types().items() if not cfg["builtin"]
             ],
-            recent_comments=QuerySet(Comment).order_by("-created_at").limit(5).all(),
+            recent_comments=(QuerySet(Comment).order_by("-created_at").limit(5).all()
+                             if can(request.user, "moderate_comments") else []),
             active_theme=loader.active,
             can_write=can(request.user, "write_post"),
+            can_pages=can(request.user, "edit_pages"),
+            can_media=can(request.user, "upload_files"),
+            can_comments=can(request.user, "moderate_comments"),
+            can_users=can(request.user, "list_users"),
+            can_themes=can(request.user, "switch_themes"),
         )
 
     # ── Posts and pages list ─────────────────────────────────────────────────
 
     @router.any(url("edit"))
-    @require_capability("manage_users")
+    @require_capability("edit_posts")
     def edit_list(request: Request) -> Response:
         types = get_post_types()
         post_type = request.query_string.get("post_type", "post")
         if post_type not in types:
             return Response.not_found()
+        req_cap = "edit_pages" if post_type == "page" else "edit_posts"
+        if not can(request.user, req_cap):
+            return Response.html(f"<h1>403 – Forbidden</h1><p>Requires capability: <code>{req_cap}</code></p>", status=403)
         config_type = types[post_type]
         if request.method == "POST":
             return _list_action(request, post_type)
@@ -138,17 +158,17 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         except ValueError:
             paged = 1
 
-        base = QuerySet(Post).filter(content_type=post_type)
+        all_of_type = QuerySet(Post).filter(content_type=post_type).order_by("-created_at").all()
+        others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
+        if not can(request.user, others_cap):
+            all_of_type = [p for p in all_of_type if p.author_id == request.user.id]
         counts = {
-            "": base.count(),
-            "published": QuerySet(Post).filter(content_type=post_type, status="published").count(),
-            "draft": QuerySet(Post).filter(content_type=post_type, status="draft").count(),
-            "archived": QuerySet(Post).filter(content_type=post_type, status="archived").count(),
+            "": len(all_of_type),
+            "published": sum(1 for p in all_of_type if p.status == "published"),
+            "draft": sum(1 for p in all_of_type if p.status == "draft"),
+            "archived": sum(1 for p in all_of_type if p.status == "archived"),
         }
-        query = QuerySet(Post).filter(content_type=post_type)
-        if status:
-            query = query.filter(status=status)
-        rows = query.order_by("-created_at").all()
+        rows = [p for p in all_of_type if not status or p.status == status]
         if search:
             needle = search.lower()
             rows = [p for p in rows if needle in p.title.lower() or needle in (p.body or "").lower()]
@@ -196,11 +216,15 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
 
     def _list_action(request: Request, post_type: str) -> Response:
         back = url("edit", post_type=None if post_type == "post" else post_type)
-        if request.form.get("action") == "delete" and can(request.user, "delete_post"):
+        if request.form.get("action") == "delete":
             try:
-                svc_delete_post(int(request.form.get("id", "0")))
+                pid = int(request.form.get("id", "0"))
+                item = QuerySet(Post).get(id=pid)
+                if not can(request.user, "delete_post", item):
+                    return flash_redirect(back, "You do not have permission to delete that item.", "err")
+                svc_delete_post(pid)
                 return flash_redirect(back, "Item deleted.", "ok")
-            except (ValueError, NotFoundError):
+            except (ValueError, Post.DoesNotExist, NotFoundError):
                 return flash_redirect(back, "Item not found.", "err")
         return Response.redirect(back)
 
@@ -264,6 +288,8 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         post_type = item.content_type
         if post_type not in types:
             return Response.not_found()
+        if not can(request.user, "edit_post", item):
+            return Response.html("<h1>403 – Forbidden</h1><p>You cannot edit this item.</p>", status=403)
         if types[post_type]["edit_url"]:
             return Response.redirect(format_url(types[post_type]["edit_url"], item))
         if request.method == "GET":
@@ -274,7 +300,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
             return _editor(request, post_type, item, form, "A title is required.", "all")
         action = form.get("action")
         new_status = None
-        if can(request.user, "publish_post"):
+        if can(request.user, "publish_post", item):
             if action == "publish":
                 new_status = "published"
             elif action in ("unpublish", "draft"):
@@ -303,7 +329,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     # ── Media library ────────────────────────────────────────────────────────
 
     @router.any(url("upload"))
-    @require_capability("manage_users")
+    @require_capability("upload_files")
     def media_library(request: Request) -> Response:
         if request.method == "POST":
             if request.form.get("action") == "delete":
@@ -318,7 +344,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         return page(request, "upload.html", "media", media=items, search=search, upload_url=UPLOAD_URL)
 
     @router.any(url("media-new"))
-    @require_capability("manage_users")
+    @require_capability("upload_files")
     def media_new(request: Request) -> Response:
         if request.method == "GET":
             return page(request, "media_new.html", "media", "new", error=None,
@@ -381,7 +407,7 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     # ── Comments ─────────────────────────────────────────────────────────────
 
     @router.get(url("edit-comments"))
-    @require_capability("manage_users")
+    @require_capability("moderate_comments")
     def comments_list(request: Request) -> Response:
         titles = {p.id: p.title for p in QuerySet(Post).all()}
         comments = QuerySet(Comment).order_by("-created_at").limit(100).all()
@@ -394,34 +420,222 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
 
     # ── Users ────────────────────────────────────────────────────────────────
 
-    @router.get(url("users"))
-    @require_capability("manage_users")
+    @router.any(url("users"))
+    @require_capability("list_users")
     def users_list(request: Request) -> Response:
-        role = request.query_string.get("role", "")
-        everyone = QuerySet(User).order_by("created_at").all()
-        users = [u for u in everyone if not role or u.role == role]
-        links = [{"label": "All", "count": len(everyone), "url": url("users"), "current": not role}]
+        if request.method == "POST":
+            return _users_bulk_action(request)
+        role = request.query_string.get("role", "").strip().lower()
+        search = request.query_string.get("s", "").strip()
+        sort = request.query_string.get("orderby", "created_at").strip()
+        try:
+            paged = max(1, int(request.query_string.get("paged", "1")))
+        except ValueError:
+            paged = 1
+        users, total, counts, post_counts = svc_list_users(
+            role=role, search=search, sort=sort, page=paged, per_page=PER_PAGE,
+        )
+        pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+        links = [{"label": "All", "count": counts[""], "url": url("users"), "current": not role}]
         for name in ROLE_HIERARCHY:
-            links.append({
-                "label": name.title(), "count": sum(1 for u in everyone if u.role == name),
-                "url": url("users", role=name), "current": role == name,
-            })
-        return page(request, "users.html", "users", users=users, role_links=links,
-                    role_options=ROLE_HIERARCHY)
+            if counts.get(name, 0) or name in ("admin", "editor", "author", "contributor", "subscriber", "member"):
+                links.append({
+                    "label": name.title(), "count": counts.get(name, 0),
+                    "url": url("users", role=name), "current": role == name,
+                })
+        return page(
+            request, "users.html", "users", "all",
+            users=users, role_links=links, role_options=ROLE_HIERARCHY,
+            search=search, role=role, sort=sort, total=total, paged=paged, pages=pages,
+            post_counts=post_counts,
+            prev_url=url("users", role=role, s=search, orderby=sort, paged=paged - 1) if paged > 1 else "",
+            next_url=url("users", role=role, s=search, orderby=sort, paged=paged + 1) if paged < pages else "",
+            can_create=can(request.user, "create_users"),
+            can_delete=can(request.user, "delete_users"),
+            can_promote=can(request.user, "promote_users"),
+        )
+
+    def _users_bulk_action(request: Request) -> Response:
+        action = request.form.get("bulk_action", "")
+        raw_ids = request.form.get("user_ids", "")
+        ids = []
+        for part in raw_ids.split(","):
+            part = part.strip()
+            if part.isdigit():
+                ids.append(int(part))
+        if not ids:
+            return flash_redirect(url("users"), "Select at least one user.", "err")
+        done, skipped = 0, 0
+        if action == "activate" and can(request.user, "edit_users"):
+            for uid in ids:
+                try:
+                    u = QuerySet(User).get(id=uid)
+                    u.active = 1
+                    u.save()
+                    done += 1
+                except User.DoesNotExist:
+                    skipped += 1
+        elif action == "deactivate" and can(request.user, "edit_users"):
+            for uid in ids:
+                if uid == request.user.id:
+                    skipped += 1
+                    continue
+                try:
+                    u = QuerySet(User).get(id=uid)
+                    if u.role == "admin" and u.active and QuerySet(User).filter(role="admin", active=1).count() <= 1:
+                        skipped += 1
+                        continue
+                    u.active = 0
+                    u.save()
+                    sessions.delete_for_user(uid)
+                    done += 1
+                except User.DoesNotExist:
+                    skipped += 1
+        elif action.startswith("role:") and can(request.user, "promote_users"):
+            target_role = action.split(":", 1)[1]
+            for uid in ids:
+                if uid == request.user.id and target_role != "admin":
+                    skipped += 1
+                    continue
+                try:
+                    update_role(uid, target_role, changed_by=request.user)
+                    done += 1
+                except AuthError:
+                    skipped += 1
+        else:
+            return flash_redirect(url("users"), "Unsupported or unauthorized bulk action.", "err")
+        note = f"Updated {done} user(s)." + (f" Skipped {skipped}." if skipped else "")
+        return flash_redirect(url("users"), note, "ok" if done else "err")
+
+    @router.any(url("user-new"))
+    @require_capability("create_users")
+    def user_new(request: Request) -> Response:
+        if request.method == "GET":
+            return page(request, "user_new.html", "users", "new",
+                        form={}, error=None, role_options=ROLE_HIERARCHY)
+        form = request.form
+        try:
+            created = auth_register(
+                form.get("name", ""),
+                form.get("email", ""),
+                form.get("password", ""),
+                role=form.get("role", "member"),
+                username=form.get("username", ""),
+                bio=form.get("bio", ""),
+                allow_weak_password=form.get("allow_weak_password") == "1",
+            )
+            return flash_redirect(f"{ADMIN}/users/{created.id}/edit", f"User '{created.name}' created.", "ok")
+        except RegistrationError as exc:
+            return page(request, "user_new.html", "users", "new",
+                        form=form, error=str(exc), role_options=ROLE_HIERARCHY)
+
+    @router.any(f"{ADMIN}/users/<uid>/delete")
+    @require_capability("delete_users")
+    def user_delete(request: Request, uid: str) -> Response:
+        try:
+            target = QuerySet(User).get(id=int(uid))
+        except (ValueError, User.DoesNotExist):
+            return Response.not_found()
+        if target.id == request.user.id:
+            return flash_redirect(url("users"), "You cannot delete your own account.", "err")
+        content_count = QuerySet(Post).filter(author_id=target.id).count()
+        others = [u for u in QuerySet(User).order_by("name").all() if u.id != target.id]
+        if request.method == "GET":
+            return page(request, "user_delete.html", "users", "all",
+                        target=target, content_count=content_count, others=others, error=None)
+        mode = request.form.get("content_mode", "reassign")
+        reassign_to = None
+        if mode == "reassign" and content_count:
+            raw_to = request.form.get("reassign_to", "")
+            reassign_to = int(raw_to) if raw_to.isdigit() else None
+        try:
+            affected = svc_delete_user(target.id, deleted_by=request.user, reassign_to=reassign_to)
+            return flash_redirect(url("users"), f"User deleted ({affected} content item(s) updated).", "ok")
+        except AuthError as exc:
+            return page(request, "user_delete.html", "users", "all",
+                        target=target, content_count=content_count, others=others, error=str(exc))
+
+    # ── Self-service profile (all logged-in roles) ───────────────────────────
+
+    @router.any(url("profile"))
+    @require_capability("read")
+    def profile_page(request: Request) -> Response:
+        from modules.admin.customizer import clean_url
+        user = request.user
+        error = None
+        if request.method == "POST":
+            if request.form.get("action") == "logout_others":
+                cur_tok = sessions.extract_token(request)
+                removed = sessions.delete_for_user(user.id, exclude_token=cur_tok)
+                return flash_redirect(url("profile"), f"Signed out of {removed} other session(s).", "ok")
+            email = request.form.get("email", "").strip().lower()
+            if not email or "@" not in email:
+                error = "Enter a valid email address."
+            else:
+                dup = QuerySet(User).filter(email=email).first()
+                if dup and dup.id != user.id:
+                    error = "That email address is already in use."
+            raw_url = request.form.get("user_url", "").strip()
+            safe_url = clean_url(raw_url)
+            if not error and safe_url is None:
+                error = "Website URL must start with /, http://, or https://."
+            if not error:
+                user.first_name = request.form.get("first_name", "").strip()
+                user.last_name = request.form.get("last_name", "").strip()
+                user.nickname = request.form.get("nickname", "").strip() or user.name
+                user.display_name = request.form.get("display_name", "").strip() or user.nickname
+                user.name = user.display_name
+                user.email = email
+                user.user_url = safe_url or ""
+                user.bio = request.form.get("bio", "").strip()
+                user.show_admin_bar_front = int(request.form.get("show_admin_bar_front") == "1")
+                user.save()
+                return flash_redirect(url("profile"), "Profile updated.", "ok")
+        section = "users" if can(user, "list_users") else "profile"
+        return page(
+            request, "profile.html", section, "profile",
+            profile_user=user, error=error,
+            session_count=sessions.count_for_user(user.id),
+        )
 
     # ── Tools and settings ───────────────────────────────────────────────────
 
     @router.get(url("tools"))
-    @require_capability("manage_users")
+    @require_capability("manage_options")
     def tools_page(request: Request) -> Response:
         return page(request, "tools.html", "tools", upload_dir=str(config.UPLOAD_DIR))
 
-    @router.get(url("options-general"))
-    @require_capability("manage_settings")
+    @router.any(url("options-general"))
+    @require_capability("manage_options")
     def settings_page(request: Request) -> Response:
+        if request.method == "POST":
+            ppp = request.form.get("posts_per_page")
+            if ppp is not None:
+                try:
+                    ppp_int = int(ppp.strip())
+                    if not 1 <= ppp_int <= 100:
+                        raise ValueError()
+                except ValueError:
+                    return flash_redirect(url("options-general"), "Posts per page must be 1–100.", "err")
+                Setting.set_value("posts_per_page", str(ppp_int))
+            for key in ("site_name", "site_tagline"):
+                val = request.form.get(key)
+                if val is not None:
+                    Setting.set_value(key, val.strip())
+            Setting.set_value("users_can_register", "1" if request.form.get("users_can_register") == "1" else "0")
+            dr = request.form.get("default_role", "").strip().lower()
+            if dr in SELF_REGISTER_ROLES:
+                Setting.set_value("default_role", dr)
+            return flash_redirect(url("options-general"), "Settings saved.", "ok")
         fields = [
             ("site_name", "Site Title", Setting.get_value("site_name", "")),
             ("site_tagline", "Tagline", Setting.get_value("site_tagline", "")),
             ("posts_per_page", "Posts per page", Setting.get_value("posts_per_page", "10")),
         ]
-        return page(request, "settings.html", "settings", settings_fields=fields)
+        return page(
+            request, "settings.html", "settings",
+            settings_fields=fields,
+            users_can_register=str(Setting.get_value("users_can_register", "1")) in ("1", "true", "yes"),
+            default_role=Setting.get_value("default_role", "member"),
+            register_role_options=sorted(SELF_REGISTER_ROLES),
+        )
