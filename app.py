@@ -1231,6 +1231,10 @@ MU_PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "mu-plugins")
 DROPINS_DIR = os.path.join(os.path.dirname(__file__), "dropins")
 from blocks.cache import load_object_cache_dropin
 load_object_cache_dropin(DROPINS_DIR)
+from blocks.audit import register_audit_hooks
+from modules.auth.two_factor import register_2fa_hook
+register_audit_hooks(hooks)
+register_2fa_hook(hooks)
 plugin_loader = PluginLoader(PLUGINS_DIR, hooks=hooks, mu_dir=MU_PLUGINS_DIR, dropins_dir=DROPINS_DIR)
 plugin_loader.load_all()
 

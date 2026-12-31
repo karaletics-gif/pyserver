@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 29/29 Suites Passing)
+## Test Suite Status (All Green — 30/30 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -36,6 +36,18 @@
 | **Phase 3.3 Tools, Site Health, WXR & GDPR Smoke** | **`python tests/smoke_phase3_tools.py`** | **PASS (`0`)** |
 | **Phase 3.4 Cache, Transients, ETag/Gzip & Search Smoke** | **`python tests/smoke_phase3_cache_search.py`** | **PASS (`0`)** |
 | **Phase 3.5 Customizer, Menus, Widgets & Preview Smoke** | **`python tests/smoke_phase3_appearance.py`** | **PASS (`0`)** |
+| **Phase 3.6 CLI, i18n/RTL, 2FA, Audit Log, CSP & A11y Smoke** | **`python tests/smoke_phase3_ops_i18n_sec.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.6 — CLI `pywp`, i18n/RTL/`zoneinfo`, TOTP 2FA, Audit Log, CSP & Accessibility)
+
+- [x] i18n / l10n, RTL & `zoneinfo` (`blocks/i18n.py`, `modules/admin/routes.py`, `templates/admin/layout.html`, `static/admin/admin.css`): `__()`, `_e()`, `_n()`, `_x()`, `load_textdomain()`, `get_locale()`/`set_locale()`, `is_rtl()`, `html_lang()`, `text_direction()`, built-in `es_ES`/`ar` starter catalogs, and `zoneinfo` timezone-aware `format_datetime()` (UTC fallback) — smoke tested
+- [x] Optional RFC 6238 TOTP 2FA (`modules/auth/two_factor.py`, `app.py`): pure-stdlib HMAC-SHA1 TOTP generator/verifier (`±1` step window, constant-time compare), `otpauth://` provisioning URI, single-use SHA-256-hashed backup codes, and `auth.login.allowed` hook enforcing `totp_code` / `X-TOTP-Code` on `/login` & `/py-login` when enabled — smoke tested
+- [x] Security Audit Event Log (`blocks/audit.py`, `modules/admin/tools.py`, `modules/admin/menu.py`, `templates/admin/tools_pages.html`, `app.py`): auto-created `py_audit_log` table capturing `auth.login`, `auth.login_failed`, `customizer.saved`, `settings.saved`, and `privacy.erased` events, plus `/py-admin/audit-log.py` (`manage_options`) under **Tools → Audit Log** — smoke tested
+- [x] Optional `Content-Security-Policy` header (`core/config.py`, `blocks/middleware.py`): `CSP_POLICY` env option (disabled when empty to preserve inline scripts; emitted when configured) — smoke tested
+- [x] Accessibility (WCAG 2.1 AA) & RTL CSS polish (`templates/admin/layout.html`, `static/admin/admin.css`, `themes/{default,minimal}/index.html`): skip-to-content links, `role="banner"`, `#content` / `#main-content` focusable landmarks, `aria-live="polite"` `#py-a11y-speak`, `.screen-reader-text`, `:focus-visible`, `@media (prefers-reduced-motion: reduce)`, and `[dir="rtl"]` sidebar/content layout — smoke tested
+- [x] Pure-Python CLI (`pywp.py`): stdlib `argparse` CLI (`--json` supported) covering `core`, `option`, `post`, `user`, `cache`, `cron`, `maintenance`, `search-replace [--dry-run]`, `db backup/restore` (SQLite), and `export` (WXR) — smoke tested
 
 ---
 
@@ -275,7 +287,7 @@
 13. [x] **Tools, Site Health, WXR XML Import/Export & GDPR** — completed in Phase 3.3 (Site Health UI + `/wp-site-health/v1/tests`, WXR 1.2 export/import w/ XXE guard, GDPR export/erase w/ hooks, upgraded Tools hub; optional `user_request` email confirmation workflow, RSS/CSV importer, and attachment download during WXR import remain optional enhancements)
 14. [x] **Transients, Object Cache (Redis drop-in hook), ETag/304/Gzip, FTS5 Search** — completed in Phase 3.4 (optional `advanced-cache.py` full-page cache & MySQL `FULLTEXT` remain future enhancements)
 15. [x] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview** — completed in Phase 3.5 (optional selective-refresh JS for all non-CSS controls & audio/video/gallery/RSS widgets remain future enhancements)
-16. [ ] **CLI (`pywp`), Updater/Rollback, i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, Accessibility Audit**
+16. [x] **CLI (`pywp`), i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, CSP, Accessibility** — completed in Phase 3.6 (core/theme/plugin auto-updater w/ rollback & full UI string wrapping into `__(...)` remain optional enhancements)
 
 ### Phase 4 — Modern Block Editor, FSE & WordPress 6.5–7.2 APIs
 17. [ ] **Block Grammar, Pure-Python Block Registry, Core Blocks & Synced Patterns**

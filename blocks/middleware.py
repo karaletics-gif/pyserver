@@ -130,6 +130,8 @@ class LoggingMiddleware:
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         resp.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        if config.CSP_POLICY:
+            resp.headers.setdefault("Content-Security-Policy", config.CSP_POLICY)
         proto = request.header("X-Forwarded-Proto") if hasattr(request, "header") else request.headers.get("X-Forwarded-Proto", "")
         if proto.lower() == "https":
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

@@ -69,5 +69,25 @@
       <button class="button button-primary" type="submit">Erase Personal Data</button>
     </form>
   </div></section>
+
+<?py elif tool_mode == "audit-log": ?>
+  <section class="card"><h2>Recent Security &amp; Admin Events</h2><div class="inside">
+    <form method="GET" action="/py-admin/audit-log.py" class="search-box" style="margin-bottom:12px">
+      <input type="text" name="type" value="<?= filter_type ?>" placeholder="Filter by event type (e.g. auth.login)">
+      <button class="button" type="submit">Filter</button>
+    </form>
+    <table class="wp-list-table"><thead><tr><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>IP</th><th>Details</th></tr></thead><tbody>
+      <?py for ev in audit_events: ?>
+      <tr>
+        <td><?= ev['created_at'] ?></td>
+        <td><code><?= ev['event_type'] ?></code></td>
+        <td><?= ev['actor_email'] or (str(ev['actor_id']) if ev['actor_id'] else 'anon') ?></td>
+        <td><?= ev['ip'] or '—' ?></td>
+        <td><?= ev['message'] ?></td>
+      </tr>
+      <?py end ?>
+      <?py if not audit_events: ?><tr><td colspan="5">No audit events recorded yet.</td></tr><?py end ?>
+    </tbody></table>
+  </div></section>
 <?py end ?>
 <?py endblock ?>

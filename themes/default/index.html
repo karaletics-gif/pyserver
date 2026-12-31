@@ -45,6 +45,7 @@
     <?=! theme_head ?>
 </head>
 <body class="<?= theme_body_class ?>">
+<a class="skip-link" href="#main-content" style="position:absolute;left:-9999px;top:0;background:#176b58;color:#fff;padding:8px 12px;z-index:999" onfocus="this.style.left='8px'" onblur="this.style.left='-9999px'">Skip to content</a>
 <header>
     <a href="/"><?py if header_logo: ?><img src="<?= header_logo ?>" alt="<?= site_name ?>" style="max-height:48px;vertical-align:middle"><?py else: ?><strong><?= site_name ?></strong><?py end ?></a>
     <nav><?py if menus.get("primary"): ?><?py if any(m.get("parent") for m in menus["primary"]) and locals().get("menus_html", {}).get("primary"): ?><?=! menus_html["primary"] ?><?py else: ?><?py for m in menus["primary"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a> <?py end ?><?py end ?><?py else: ?><a href="/posts">Posts</a> · <a href="/search">Search</a><?py end ?></nav>
@@ -61,7 +62,7 @@
     <?py if locals().get("header_text"): ?><p class="header-text"><?= header_text ?></p><?py end ?>
 </header>
 <div class="layout-wrap<?py if widgets.get('sidebar'): ?> with-sidebar<?py end ?>">
-<main>
+<main id="main-content" tabindex="-1">
     <?py if post: ?>
         <article>
             <h1><?= post.title ?></h1>

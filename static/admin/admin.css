@@ -130,3 +130,23 @@ tr:hover .row-actions, tr:focus-within .row-actions { visibility: visible }
   #content-wrap { margin-left: 36px } #content { padding: 10px 12px 30px }
   .glance { grid-template-columns: 1fr }
 }
+
+/* ── Phase 3.6: Accessibility (WCAG 2.1 AA), Reduced Motion & RTL ─────────── */
+.screen-reader-text {
+  border: 0; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%);
+  height: 1px; margin: -1px; overflow: hidden; padding: 0;
+  position: absolute; width: 1px; word-wrap: normal !important;
+}
+.skip-link {
+  position: absolute; left: -9999px; top: 4px; z-index: 100000;
+  background: #2271b1; color: #fff; padding: 8px 14px; font-weight: 600;
+  text-decoration: none; border-radius: 3px;
+}
+.skip-link:focus { left: 8px; }
+:focus-visible { outline: 2px solid #2271b1; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+[dir="rtl"] #sidebar { left: auto; right: 0; }
+[dir="rtl"] #content-wrap { margin-left: 0; margin-right: 180px; }
+[dir="rtl"] body.folded #content-wrap { margin-right: 36px; }

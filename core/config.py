@@ -54,6 +54,7 @@ DEBUG = (get("DEBUG", "false") or "").lower() in ("1", "true", "yes")
 SECURE_COOKIES = (get("SECURE_COOKIES", "auto") or "auto").lower()
 STRICT_ANON_CSRF = (get("STRICT_ANON_CSRF", "false") or "").lower() in ("1", "true", "yes")
 ENABLE_GZIP = (get("ENABLE_GZIP", "true") or "true").lower() in ("1", "true", "yes")
+CSP_POLICY = (get("CSP_POLICY", "") or "").strip()
 SECRET_KEY = get("SECRET_KEY") or ""
 
 

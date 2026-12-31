@@ -72,6 +72,7 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
     def page(request: Request, template: str, section: str, sub: str = "all", **extra) -> Response:
         from blocks.flash import clear_flash
 
+        from blocks.i18n import html_lang, text_direction
         comment_count = QuerySet(Comment).filter(comment_approved="0").count()
         user_scheme = getattr(request.user, "admin_color_scheme", "fresh") or "fresh"
         ctx = {
@@ -80,6 +81,8 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             "comment_count": comment_count,
             "admin_url": ADMIN,
             "admin_color_scheme": user_scheme,
+            "html_lang": html_lang(),
+            "html_dir": text_direction(),
         }
         ctx["bar_left"], ctx["bar_right"] = build_bar(
             request, Setting.get_value("site_name", "PyServer"), comment_count)

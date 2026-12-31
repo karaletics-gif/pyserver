@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= locals().get('html_lang', 'en-US') ?>" dir="<?= locals().get('html_dir', 'ltr') ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="/py-admin/assets/admin.css">
 </head>
 <body class="py-admin color-scheme-<?= locals().get('admin_color_scheme', 'fresh') ?>">
-<div id="adminbar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<div id="adminbar" role="banner">
   <a class="logo" href="/py-admin/index.py" title="PyServer">Py</a>
   <?py for b in bar_left: ?>
   <span class="bar-item">
@@ -42,7 +43,8 @@
 </nav>
 
 <div id="content-wrap">
-  <main id="content">
+  <main id="content" tabindex="-1">
+    <div id="py-a11y-speak" class="screen-reader-text" aria-live="polite" aria-atomic="true"></div>
     <?py if flash_err: ?><div class="notice notice-error"><p><?= flash_err ?></p></div><?py end ?>
     <?py if flash_ok: ?><div class="notice notice-success"><p><?= flash_ok ?></p></div><?py end ?>
     <?py block "content": ?><?py endblock ?>

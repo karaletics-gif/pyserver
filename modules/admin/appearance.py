@@ -1,4 +1,4 @@
-﻿"""
+"""
 modules/admin/appearance.py – Appearance screens (WordPress-style).
 
 Themes (grid, upload zip, delete, activate), child themes, Patterns, Customize (see\r

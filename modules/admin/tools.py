@@ -104,3 +104,15 @@ def register_tools_routes(router, page, flash_redirect, loader, plugin_loader=No
             tool_mode="erase-gdpr", page_heading="Erase Personal Data",
             erase_result=result, error=error,
         )
+
+    @router.get("/py-admin/audit-log.py")
+    @require_capability("manage_options")
+    def audit_log_page(request: Request) -> Response:
+        from blocks.audit import list_events
+        event_type = request.query_string.get("type", "").strip() or None
+        events = list_events(event_type=event_type, limit=100)
+        return page(
+            request, "tools_pages.html", "tools", "audit-log",
+            tool_mode="audit-log", page_heading="Security Audit Log",
+            audit_events=events, filter_type=event_type or "",
+        )
