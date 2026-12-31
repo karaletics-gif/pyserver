@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= (post.display_title if post else None) or (page.display_title if page else None) or page_title or site_name ?></title>
+    <title><?= (post.display_title if post else None) or (page.display_title if page else None) or locals().get("archive_title") or page_title or site_name ?></title>
     <?py if post and post.meta_desc: ?><meta name="description" content="<?= post.meta_desc ?>"><?py elif page and page.meta_desc: ?><meta name="description" content="<?= page.meta_desc ?>"><?py end ?>
     <style>
         body { max-width: 900px; margin: 0 auto; padding: 24px; color: #202b30; background: #f3f6f4; font: 16px/1.6 Georgia, serif }
@@ -38,9 +38,35 @@
 <div class="layout-wrap<?py if widgets.get('sidebar'): ?> with-sidebar<?py end ?>">
 <main>
     <?py if post: ?>
-        <article><h1><?= post.title ?></h1><p><?= post.display_excerpt ?></p><div><?= post.body ?></div></article>
+        <article>
+            <h1><?= post.title ?></h1>
+            <p><?= post.display_excerpt ?></p>
+            <div><?= post.body ?></div>
+            <?py if locals().get("post_categories") or locals().get("post_tags"): ?>
+              <p style="font-size:.9rem;color:#43575f;margin-top:16px">
+                <?py if locals().get("post_categories"): ?>Categories: <?py for i, t in enumerate(post_categories): ?><?py if i: ?>, <?py end ?><a href="<?= t['url'] ?>"><?= t['name'] ?></a><?py end ?><?py end ?>
+                <?py if locals().get("post_categories") and locals().get("post_tags"): ?> · <?py end ?>
+                <?py if locals().get("post_tags"): ?>Tags: <?py for i, t in enumerate(post_tags): ?><?py if i: ?>, <?py end ?><a href="<?= t['url'] ?>"><?= t['name'] ?></a><?py end ?><?py end ?>
+              </p>
+            <?py end ?>
+        </article>
     <?py elif page: ?>
         <article><h1><?= page.title ?></h1><div><?= page.body ?></div></article>
+    <?py elif locals().get("archive_title"): ?>
+        <h1><?= archive_title ?></h1>
+        <?py if locals().get("archive_description"): ?><p><?= archive_description ?></p><?py end ?>
+        <?py if posts: ?>
+            <?py for item in posts: ?>
+                <article><h2><a href="/posts/<?= item.slug ?>"><?= item.title ?></a></h2><p><?= item.display_excerpt ?></p></article>
+            <?py end ?>
+        <?py else: ?>
+            <p>No published posts in this archive yet.</p>
+        <?py end ?>
+        <?py if total_pages and total_pages > 1: ?>
+            <nav><?py if prev_page: ?><a href="<?= archive_url ?>?page=<?= prev_page ?>">Previous</a><?py end ?>
+            Page <?= current_page ?> of <?= total_pages ?>
+            <?py if next_page: ?><a href="<?= archive_url ?>?page=<?= next_page ?>">Next</a><?py end ?></nav>
+        <?py end ?>
     <?py elif query: ?>
         <h1>Search results for “<?= query ?>”</h1>
         <?py if results: ?>

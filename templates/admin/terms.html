@@ -1,0 +1,119 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?><?= tax['label'] ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading"><?= tax['label'] ?></h1>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+
+<div style="display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:24px;align-items:start">
+  <section class="card">
+    <h2>Add New <?= tax['singular'] ?></h2>
+    <div class="inside">
+      <form method="POST" action="<?= list_url ?>">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+        <input type="hidden" name="taxonomy" value="<?= tax_slug ?>">
+        <input type="hidden" name="action" value="add">
+        <div class="form-field">
+          <label for="term-name">Name</label>
+          <input type="text" id="term-name" name="name" style="width:100%" required>
+        </div>
+        <div class="form-field">
+          <label for="term-slug">Slug</label>
+          <input type="text" id="term-slug" name="slug" style="width:100%">
+        </div>
+        <?py if tax['hierarchical']: ?>
+        <div class="form-field">
+          <label for="term-parent">Parent <?= tax['singular'] ?></label>
+          <select id="term-parent" name="parent" style="width:100%">
+            <option value="0">None</option>
+            <?py for p in parent_choices: ?>
+            <option value="<?= p['term_id'] ?>"><?= "— " * p['depth'] ?><?= p['name'] ?></option>
+            <?py end ?>
+          </select>
+        </div>
+        <?py end ?>
+        <div class="form-field">
+          <label for="term-desc">Description</label>
+          <textarea id="term-desc" name="description" rows="4"></textarea>
+        </div>
+        <button class="button button-primary" type="submit">Add New <?= tax['singular'] ?></button>
+      </form>
+    </div>
+  </section>
+
+  <div>
+    <div class="tablenav">
+      <form method="GET" action="/py-admin/edit-tags.py" class="search-box">
+        <input type="hidden" name="taxonomy" value="<?= tax_slug ?>">
+        <input type="search" name="s" value="<?= search ?>" placeholder="Search <?= tax['label'].lower() ?>">
+        <button class="button">Search</button>
+      </form>
+      <form method="POST" action="<?= list_url ?>" id="bulk-terms-form" class="search-box">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+        <input type="hidden" name="taxonomy" value="<?= tax_slug ?>">
+        <input type="hidden" name="action" value="bulk_delete">
+        <input type="hidden" name="term_ids" id="bulk-term-ids" value="">
+        <button class="button" type="submit">Delete Selected</button>
+      </form>
+    </div>
+
+    <table class="wp-list-table">
+      <thead>
+        <tr>
+          <th style="width:28px"><input type="checkbox" id="select-all-terms" aria-label="Select all"></th>
+          <th>Name</th><th>Description</th><th>Slug</th><th>Count</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?py if terms: ?>
+        <?py for t in terms: ?>
+        <tr>
+          <td><input type="checkbox" class="term-cb" value="<?= t['term_id'] ?>" aria-label="Select <?= t['name'] ?>"></td>
+          <td class="title">
+            <strong><a href="<?= edit_url_base ?>&tag_ID=<?= t['term_id'] ?>"><?= "— " * t['depth'] ?><?= t['name'] ?></a></strong>
+            <div class="row-actions">
+              <a href="<?= edit_url_base ?>&tag_ID=<?= t['term_id'] ?>">Edit</a>
+              <?py if tax['public']: ?> | <a href="<?= t['url'] ?>">View</a><?py end ?>
+              <?py if t['term_id'] != default_term_id: ?>
+               | <form class="inline" method="POST" action="<?= list_url ?>" onsubmit="return confirm('Delete this <?= tax['singular'].lower() ?>?')">
+                  <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+                  <input type="hidden" name="taxonomy" value="<?= tax_slug ?>">
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="term_id" value="<?= t['term_id'] ?>">
+                  <button class="button-link-delete">Delete</button>
+                </form>
+              <?py end ?>
+            </div>
+          </td>
+          <td><?= t['description'] or "—" ?></td>
+          <td><code><?= t['slug'] ?></code></td>
+          <td><?py if tax['public']: ?><a href="<?= t['url'] ?>"><?= t['count'] ?></a><?py else: ?><?= t['count'] ?><?py end ?></td>
+        </tr>
+        <?py end ?>
+      <?py else: ?>
+        <tr><td colspan="5">No <?= tax['label'].lower() ?> found.</td></tr>
+      <?py end ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  var all = document.getElementById("select-all-terms");
+  var form = document.getElementById("bulk-terms-form");
+  var hidden = document.getElementById("bulk-term-ids");
+  if (all) {
+    all.addEventListener("change", function () {
+      document.querySelectorAll(".term-cb").forEach(function (cb) { cb.checked = all.checked; });
+    });
+  }
+  if (form) {
+    form.addEventListener("submit", function () {
+      var ids = [];
+      document.querySelectorAll(".term-cb:checked").forEach(function (cb) { ids.push(cb.value); });
+      hidden.value = ids.join(",");
+    });
+  }
+})();
+</script>
+<?py endblock ?>

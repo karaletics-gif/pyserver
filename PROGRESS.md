@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 14/14 Suites Passing)
+## Test Suite Status (All Green — 15/15 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -21,6 +21,21 @@
 | Final E2E | `python test_final.py` | PASS (`0`) |
 | **Phase 0 Smoke** | **`python tests/smoke_phase0.py`** | **PASS (`0`, 40/40 checks)** |
 | **Phase 1.1 Roles & Users Smoke** | **`python tests/smoke_phase1_roles_users.py`** | **PASS (`0`)** |
+| **Phase 1.2 Taxonomies Smoke** | **`python tests/smoke_phase1_taxonomies.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 1.2 — Taxonomies: Categories, Tags & Custom Taxonomies)
+
+- [x] Dynamic taxonomy registry (`register_taxonomy()`, `get_taxonomies()`, `get_taxonomies_for_type()`, `taxonomies.register` filter) with built-in hierarchical `category` and flat `post_tag` (`cms/taxonomy/service.py`) — smoke tested
+- [x] Atomic Term CRUD (`create_term`, `get_term`, `update_term`, `delete_term`, `list_terms`) with unique slug collision suffixing, hierarchical depth flattening, circular-parent prevention, child reparenting & post reassignment to `default_category` (`Uncategorized`) on delete — smoke tested
+- [x] Object ↔ Term relationships (`set_object_terms`, `get_object_terms`, `get_objects_in_term`, auto-creating tags) + automatic `count` recalculation on assignment, status changes, and post deletion (with table-existence guard for partial schemas) — smoke tested
+- [x] Term Meta helpers (`get_term_meta`, `add_term_meta`, `update_term_meta`, `delete_term_meta`) backed by `database/meta.py` + admin Term Meta editor — smoke tested
+- [x] Categories ↔ Tags converter (`convert_term_taxonomy`) preserving post attachments + link from `/py-admin/tools.py` — smoke tested
+- [x] Admin screens `/py-admin/edit-tags.py` (add/search/bulk-delete/depth tree) & `/py-admin/term.py` (edit/convert/meta), capability-gated submenu items (`manage_categories`), and `?category=` filter in `/py-admin/edit.py` (`modules/admin/taxonomy.py`, `templates/admin/terms.html`, `templates/admin/term_edit.html`, `templates/admin/tools.html`) — smoke tested
+- [x] Multi-value form parsing `Request.form_list()` (`core/request.py`) wired into both theme post editors (`themes/default/editor.html`, `themes/minimal/editor.html`) for category checkboxes + comma-separated tags — smoke tested
+- [x] Public archive routes (`/category/<slug>`, `/tag/<slug>`, `/taxonomy/<taxonomy>/<slug>`), theme fallback chains (`category`/`tag`/`taxonomy` → `archive` → `index`), archive pagination, and category/tag links on single post views — smoke tested
+- [x] Taxonomy REST API (`/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<taxonomy>` full CRUD), `categories`/`tags` arrays in post payloads, create/update term assignment, and `?category=` / `?tag=` filtering on `GET /api/posts` (`modules/api/routes.py`) — smoke tested
 
 ---
 
@@ -87,12 +102,11 @@
 
 ## ⏳ Remaining Functionality (Next Up, In Order)
 
-### Next Batch — Phase 1.2+: Remaining Core Single-Site CMS Parity
-1. [ ] **Taxonomies** (`cms/taxonomy/service.py`, Categories & Tags CRUD at `/py-admin/edit-tags.py`, editor assignment UI, public `/category/<slug>` & `/tag/<slug>` archives, custom `register_taxonomy()`)
-2. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
-3. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
-4. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
-5. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
+### Next Batch — Phase 1.3+: Remaining Core Single-Site CMS Parity
+1. [ ] **Content Lifecycle** (`future` scheduled posts, `pending` review, `private`, `trash` soft-delete/restore/purge, `auto-draft`/autosave, password-protected posts, sticky posts, page hierarchy & page templates, Featured Image, Custom Fields UI, bulk actions & Quick Edit, revision visual diff)
+2. [ ] **Rich Content & Sanitization Pipeline** (KSES-equivalent HTML allowlist sanitizer, Shortcode API `cookie/shortcodes.py`, `wpautop`, rich-text/Markdown editor, `the_content` filters)
+3. [ ] **Email (`smtplib`), Outbound HTTP (`urllib` + SSRF guard) & Cron (`blocks/cron.py`)** + Forgot/Reset Password + Email Verification + Scheduled publishing + Trash purge
+4. [ ] **Remaining Auth/User Polish** (User Meta UI, Gravatar avatars, Application Passwords, admin color scheme CSS enforcement, unify `/login` hooks with `/py-login`)
 
 ### Phase 2 — Interactive CMS, Media, Discovery & Settings
 6. [ ] **Comments System** (public submission, threaded replies, moderation queue Approve/Pending/Spam/Trash/Reply/Edit, spam/moderation rules, rate limit, email notifications)

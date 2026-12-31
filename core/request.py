@@ -18,9 +18,10 @@ class Request:
         self.is_admin         = False
 
         # Parsed lazily
-        self._form:   dict | None = None
-        self._files:  dict | None = None
-        self._json:   object      = _MISSING
+        self._form:      dict | None            = None
+        self._form_all:  dict[str, list[str]] | None = None
+        self._files:     dict | None            = None
+        self._json:      object                 = _MISSING
 
     def header(self, name: str, default: str = "") -> str:
         """Case-insensitive HTTP header lookup."""
@@ -64,13 +65,22 @@ class Request:
                 self._parse_multipart()
             elif "application/x-www-form-urlencoded" in ct.lower() and self.body:
                 self._form = {}
+                self._form_all = {}
                 for pair in self.body.decode("utf-8", errors="replace").split("&"):
                     if "=" in pair:
                         k, v = pair.split("=", 1)
-                        self._form[unquote_plus(k)] = unquote_plus(v)
+                        dk, dv = unquote_plus(k), unquote_plus(v)
+                        self._form[dk] = dv
+                        self._form_all.setdefault(dk, []).append(dv)
             else:
                 self._form = {}
+                self._form_all = {}
         return self._form
+
+    def form_list(self, key: str) -> list[str]:
+        """Return all values submitted for *key* (e.g. multi-select checkboxes)."""
+        _ = self.form
+        return list((self._form_all or {}).get(key, []))
 
     @property
     def files(self) -> dict:
@@ -83,7 +93,7 @@ class Request:
         from email.parser import BytesParser
         from email.policy import HTTP
 
-        self._form, self._files = {}, {}
+        self._form, self._form_all, self._files = {}, {}, {}
         ct = self.header("Content-Type")
         if "multipart/form-data" not in ct.lower() or not self.body:
             return
@@ -99,7 +109,9 @@ class Request:
             if filename is not None:
                 self._files[name] = (filename, part.get_content_type(), payload)
             else:
-                self._form[name] = payload.decode("utf-8", errors="replace")
+                val = payload.decode("utf-8", errors="replace")
+                self._form[name] = val
+                self._form_all.setdefault(name, []).append(val)
 
     # ── JSON body ─────────────────────────────────────────────────────────────
 

@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | 1 | Roles, Capabilities & Users | 🟡 Mostly Done | Full 6 roles, 40+ caps, `meta_cap` ownership, User CRUD/delete/reassign/bulk, profile, session revoke, username login, registration toggle & `default_role` implemented (Phase 1.1); still missing password reset, email verification, Gravatar, Application Passwords, User Meta UI, admin color scheme CSS. |
 | 2 | Content Lifecycle & Workflow | 🟡 Partial | Only `draft`/`published`/`archived`; missing `future`, `pending`, `private`, `trash`, `auto-draft`, password protection, sticky, hierarchy, custom fields, autosaves, bulk/quick edit, diff UI, Notes, `/random/`. |
-| 3 | Taxonomies (Categories & Tags) | 🟡 Schema Only | `py_terms`, `py_term_taxonomy`, `py_term_relationships`, `py_termmeta` exist; **0 routes, 0 UI, 0 API**. |
+| 3 | Taxonomies (Categories & Tags) | ✅ Implemented | Full service, registry, hierarchical Categories, flat Tags, custom taxonomies, Term Meta, converter, admin UI, editor checkboxes/tags, public archives, and REST API implemented (Phase 1.2, smoke tested). |
 | 4 | Comments, Moderation & Pings | 🟡 Read-Only | `py_comments`/`py_commentmeta` exist and admin lists comments; no submit form, nesting, moderation, spam, trash, notifications, trackbacks, or pingbacks. |
 | 5 | Media Library & Image Pipeline | 🟡 Minimal | Basic file upload/delete; no `YYYY/MM` folders, thumbnails/resizing, `srcset`, WebP/AVIF, image editor, metadata/alt/caption, modal picker, bulk actions, MIME magic check. |
 | 6 | Block Editor, Shortcodes & Embeds | ❌ Missing | Plain `<textarea>` only; no rich/block editor, shortcodes, oEmbed, KSES HTML sanitizer, `wpautop`, Block Bindings, Interactivity API, or pattern categories. |
@@ -110,15 +110,15 @@
 
 | Feature | WordPress Equivalent | Status | Priority | Python Target / Notes |
 | --- | --- | --- | --- | --- |
-| Taxonomy Service & Registration API | `register_taxonomy()`, `get_taxonomies()`, hierarchical vs flat | ❌ Missing | P1 | Create `cms/taxonomy/service.py` using `Term`, `TermTaxonomy`, `TermRelationship`, `TermMeta`. |
-| Categories CRUD (hierarchical) | `edit-tags.php?taxonomy=category` (name, slug, parent, description, post count, bulk delete) | 🟡 Schema Only | P1 | Route `/py-admin/edit-tags.py?taxonomy=category` + Posts submenu entry. |
-| Tags CRUD (flat) | `edit-tags.php?taxonomy=post_tag` | 🟡 Schema Only | P1 | Route `/py-admin/edit-tags.py?taxonomy=post_tag` + autocomplete in editor. |
-| Default Category & Uncategorized fallback | `default_category` option, reassign posts when deleting a category | ❌ Missing | P1 | Wire into Writing Settings. |
-| Post ↔ Term assignment UI in editors | Category checkboxes, Tag chips/autocomplete, quick-add category | ❌ Missing | P1 | Add to post editor and admin generic editor + API. |
-| Term Meta API & UI | `py_termmeta`, `get_term_meta()` / `update_term_meta()` | 🟡 Schema Only | P2 | Add CRUD helpers & hookable fields in term edit screen. |
-| Public Taxonomy Archive pages | `/category/<slug>`, `/tag/<slug>`, `/taxonomy/<tax>/<term>` | ❌ Missing | P1 | Paginated archive routes with RSS feed support and `category`/`tag`/`taxonomy` templates. |
-| Custom Taxonomy UI & Rewrite support | `register_taxonomy()` custom slug, REST, admin column, filter dropdown | ❌ Missing | P2 | Auto-register submenu under attached post types. |
-| Categories ↔ Tags Converter tool | Tools → Import converter | ❌ Missing | P2 | Convert term rows between `category` and `post_tag`. |
+| Taxonomy Service & Registration API | `register_taxonomy()`, `get_taxonomies()`, hierarchical vs flat | ✅ Implemented | P1 | `cms/taxonomy/service.py` with `taxonomies.register` filter (smoke tested). |
+| Categories CRUD (hierarchical) | `edit-tags.php?taxonomy=category` (name, slug, parent, description, post count, bulk delete) | ✅ Implemented | P1 | `/py-admin/edit-tags.py?taxonomy=category` & `/py-admin/term.py` (smoke tested). |
+| Tags CRUD (flat) | `edit-tags.php?taxonomy=post_tag` | ✅ Implemented | P1 | `/py-admin/edit-tags.py?taxonomy=post_tag` & auto-create in post editor/API (smoke tested). |
+| Default Category & Uncategorized fallback | `default_category` option, reassign posts when deleting a category | ✅ Implemented | P1 | `ensure_default_category()` protects default category & reassigns orphans (smoke tested). |
+| Post ↔ Term assignment UI in editors | Category checkboxes, Tag chips/autocomplete, quick-add category | ✅ Implemented | P1 | Checkboxes + comma-separated tags in `default` & `minimal` editors via `Request.form_list()` (smoke tested; autocomplete UI optional later). |
+| Term Meta API & UI | `py_termmeta`, `get_term_meta()` / `update_term_meta()` | ✅ Implemented | P2 | Backed by `database/meta.py` + Term Meta panel in `/py-admin/term.py` (smoke tested). |
+| Public Taxonomy Archive pages | `/category/<slug>`, `/tag/<slug>`, `/taxonomy/<tax>/<term>` | ✅ Implemented | P1 | Paginated archive routes + `category`/`tag`/`taxonomy` template fallback chains (smoke tested). |
+| Custom Taxonomy UI & Rewrite support | `register_taxonomy()` custom slug, REST, admin column, filter dropdown | 🟡 Mostly Done | P2 | Submenu, admin CRUD, archive route, and `/api/terms/<tax>` work; rewrite/admin-column polish pending. |
+| Categories ↔ Tags Converter tool | Tools → Import converter | ✅ Implemented | P2 | `convert_term_taxonomy()` + button in `/py-admin/term.py` + Tools link (smoke tested). |
 
 ---
 
@@ -265,7 +265,7 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | `/wp/v2/pages` & `/pages/<id>` (+ `/revisions`, `/autosaves`) | ❌ Missing | P1 | Full CRUD with hierarchy (`parent`, `menu_order`, `template`). |
 | `/wp/v2/media` & `/media/<id>` (multipart + `Content-Disposition` upload) | ❌ Missing | P1 | Upload, list, update alt/caption/meta, delete media via API. |
 | `/wp/v2/comments` & `/comments/<id>` | ❌ Missing | P1 | Create, list (filtered by post/status), moderate, delete. |
-| `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ❌ Missing | P1 | Full term CRUD & taxonomy discovery. |
+| `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ✅ Implemented (`/api/*`) | P1 | `/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<tax>` full CRUD + `?category=`/`?tag=` post filter (smoke tested). |
 | `/wp/v2/users`, `/users/<id>`, `/users/me` | ❌ Missing | P1 | User management + safe public author listing. |
 | `/wp/v2/users/<id>/application-passwords` | ❌ Missing | P2 | Create/list/revoke Application Passwords. |
 | `/wp/v2/types`, `/wp/v2/statuses` | ❌ Missing | P2 | Post type and post status metadata discovery. |

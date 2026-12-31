@@ -206,6 +206,17 @@ def search(request: Request) -> Response:
 
 def _editor_ctx(request, post=None, editing=False, error=None,
                 flash_ok=None, form_title="", form_body=""):
+    from cms.taxonomy.service import ensure_default_category, get_object_terms, list_terms
+    default_cat = ensure_default_category()
+    all_cats = list_terms("category")
+    selected_cat_ids = (
+        {t["term_id"] for t in get_object_terms(post.id, "category")}
+        if (editing and post and post.id) else {default_cat["term_id"]}
+    )
+    post_tags_csv = (
+        ", ".join(t["name"] for t in get_object_terms(post.id, "post_tag"))
+        if (editing and post and post.id) else ""
+    )
     revisions = get_revisions(post.id) if (editing and post and post.id) else []
     return {
         "post": post, "editing": editing, "revisions": revisions,
@@ -213,7 +224,23 @@ def _editor_ctx(request, post=None, editing=False, error=None,
         "can_delete":  can(request.user, "delete_post"),
         "error": error, "flash_ok": flash_ok,
         "form_title": form_title, "form_body": form_body,
+        "all_categories": all_cats,
+        "selected_cat_ids": selected_cat_ids,
+        "post_tags_csv": post_tags_csv,
     }
+
+
+def _apply_post_terms_from_request(request: Request, post_id: int) -> None:
+    from cms.taxonomy.service import ensure_default_category, set_object_terms
+    if "tax_present" not in request.form and not request.form_list("categories") and "tags" not in request.form:
+        return
+    cats = request.form_list("categories")
+    if not cats:
+        cats = [ensure_default_category()["term_id"]]
+    set_object_terms(post_id, "category", cats, create_missing=False)
+    if "tags" in request.form:
+        raw_tags = [t.strip() for t in request.form.get("tags", "").split(",") if t.strip()]
+        set_object_terms(post_id, "post_tag", raw_tags, create_missing=True)
 
 @router.any("/posts/new")
 @require_capability("write_post")
@@ -233,6 +260,7 @@ def new_post(request: Request) -> Response:
             meta_title = request.form.get("meta_title","").strip(),
             meta_desc  = request.form.get("meta_desc","").strip(),
         )
+        _apply_post_terms_from_request(request, post.id)
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:
         ctx = _editor_ctx(request, error=str(e), form_title=title, form_body=body)
@@ -279,6 +307,7 @@ def edit_post(request: Request, slug: str) -> Response:
             status     = new_status,
             change_note= f"Edited ({action})",
         )
+        _apply_post_terms_from_request(request, post.id)
         return _redirect_with_flash(f"/posts/{post.slug}/edit", "Post saved.")
     except Exception as e:
         ctx = _editor_ctx(
@@ -325,11 +354,64 @@ def single_post(request: Request, slug: str) -> Response:
                 return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
         else:
             post.increment_views()
-        html = theme_render("single", request, {"post": post})
+        from cms.taxonomy.service import get_object_terms
+        html = theme_render("single", request, {
+            "post": post,
+            "post_categories": get_object_terms(post.id, "category"),
+            "post_tags": get_object_terms(post.id, "post_tag"),
+        })
         return Response.html(html)
     except NotFoundError:
         html = theme_render("404", request, {"page_title": "Page Not Found"})
         return Response.html(html, status=404)
+
+
+def _render_term_archive(request: Request, taxonomy: str, slug: str, tpl: str) -> Response:
+    from cms.taxonomy.service import get_objects_in_term, get_taxonomy
+    cfg = get_taxonomy(taxonomy)
+    if not cfg or not cfg["public"]:
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
+    try:
+        page = max(1, int(request.query_string.get("page", "1")))
+    except ValueError:
+        page = 1
+    try:
+        per_page = max(1, min(100, int(Setting.get_value("posts_per_page", "10"))))
+    except (TypeError, ValueError):
+        per_page = 10
+    posts, total, term = get_objects_in_term(taxonomy, slug, status="published", page=page, per_page=per_page)
+    if term is None:
+        return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
+    pages = (total + per_page - 1) // per_page if total else 0
+    html = theme_render(tpl, request, {
+        "posts": posts,
+        "total_posts": total,
+        "archive_title": f"{cfg['singular']}: {term['name']}",
+        "archive_description": term["description"],
+        "archive_term": term,
+        "archive_url": term["url"],
+        "current_page": page,
+        "per_page": per_page,
+        "total_pages": pages,
+        "prev_page": page - 1 if page > 1 else None,
+        "next_page": page + 1 if page < pages else None,
+    })
+    return Response.html(html)
+
+
+@router.get("/category/<slug>")
+def category_archive(request: Request, slug: str) -> Response:
+    return _render_term_archive(request, "category", slug, "category")
+
+
+@router.get("/tag/<slug>")
+def tag_archive(request: Request, slug: str) -> Response:
+    return _render_term_archive(request, "post_tag", slug, "tag")
+
+
+@router.get("/taxonomy/<taxonomy>/<slug>")
+def taxonomy_archive(request: Request, taxonomy: str, slug: str) -> Response:
+    return _render_term_archive(request, taxonomy, slug, "taxonomy")
 
 @router.get("/content/<post_type>/<slug>")
 def custom_type_view(request: Request, post_type: str, slug: str) -> Response:

@@ -207,6 +207,10 @@ def update_post(
             post.published_at = _utc_now()
 
     _bump_and_snapshot(post, changed_by=changed_by, note=change_note or "Updated")
+    if status is not None:
+        from cms.taxonomy.service import recount_taxonomy, get_taxonomies_for_type
+        for _tax in get_taxonomies_for_type(post.content_type):
+            recount_taxonomy(_tax)
     return post
 
 
@@ -249,12 +253,22 @@ def unpublish_post(post_id: int, changed_by: int | None = None) -> Post:
 
 def delete_post(post_id: int) -> None:
     """
-    Hard-delete a post and all its revisions.
+    Hard-delete a post, its revisions, metadata, and term relationships.
     Raises NotFoundError if post doesn't exist.
     """
     post = _get_post_or_raise(post_id)
+    from database.meta import delete_meta
+    from database.py_schema import PostMeta, TermRelationship
+    from cms.taxonomy.service import _table_present, get_taxonomies_for_type, recount_taxonomy
     QuerySet(PostRevision).filter(post_id=post_id).delete()
+    if _table_present(TermRelationship._table):
+        QuerySet(TermRelationship).filter(object_id=post_id).delete()
+    if _table_present(PostMeta._table):
+        delete_meta("post", post_id)
+    post_type = post.content_type
     post.delete()
+    for _tax in get_taxonomies_for_type(post_type):
+        recount_taxonomy(_tax)
 
 
 def list_posts(

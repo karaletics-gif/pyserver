@@ -187,11 +187,14 @@ class Theme:
         404 → index
         """
         fallback_chain = {
-            "single":  ["single",  "page",  "index"],
-            "page":    ["page",    "single", "index"],
-            "archive": ["archive", "index"],
-            "404":     ["404",     "index"],
-            "search":  ["search",  "index"],
+            "single":   ["single",   "page",    "index"],
+            "page":     ["page",     "single",  "index"],
+            "category": ["category", "archive", "index"],
+            "tag":      ["tag",      "archive", "index"],
+            "taxonomy": ["taxonomy", "archive", "index"],
+            "archive":  ["archive",  "index"],
+            "404":      ["404",      "index"],
+            "search":   ["search",   "index"],
         }
         # For unknown template names not in the fallback chain,
         # only try the exact name — no silent index fallback.

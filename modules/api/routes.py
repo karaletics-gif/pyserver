@@ -57,6 +57,15 @@ def _require_cap(request, capability: str) -> Response | None:
 
 
 def _post_to_dict(post) -> dict:
+    from cms.taxonomy.service import get_object_terms
+    cats = [
+        {"id": t["term_id"], "name": t["name"], "slug": t["slug"]}
+        for t in get_object_terms(post.id, "category")
+    ]
+    tags = [
+        {"id": t["term_id"], "name": t["name"], "slug": t["slug"]}
+        for t in get_object_terms(post.id, "post_tag")
+    ]
     return {
         "id":           post.id,
         "title":        post.title,
@@ -66,6 +75,8 @@ def _post_to_dict(post) -> dict:
         "author_id":    post.author_id,
         "views":        post.views,
         "revision":     post.revision,
+        "categories":   cats,
+        "tags":         tags,
         "published_at": post.published_at,
         "created_at":   post.created_at,
         "updated_at":   post.updated_at,
@@ -150,12 +161,25 @@ def register_api_routes(router: Router, loader=None) -> None:
             if status_param in ("draft", "published", "archived", "all"):
                 status = status_param if status_param != "all" else None
 
-        posts, total = list_posts(
-            status=status,
-            author_id=author_id,
-            page=page,
-            per_page=per_page,
-        )
+        cat_slug = request.query_string.get("category", "").strip()
+        tag_slug = request.query_string.get("tag", "").strip()
+        if cat_slug or tag_slug:
+            from cms.taxonomy.service import get_objects_in_term
+            tax_name, tax_val = ("category", cat_slug) if cat_slug else ("post_tag", tag_slug)
+            posts, total, term = get_objects_in_term(
+                tax_name, tax_val, post_type="post", status=status, page=page, per_page=per_page,
+            )
+            if term is None:
+                return _json_err(f"{tax_name} '{tax_val}' not found.", "NOT_FOUND", 404)
+            if author_id is not None:
+                posts = [p for p in posts if p.author_id == author_id]
+        else:
+            posts, total = list_posts(
+                status=status,
+                author_id=author_id,
+                page=page,
+                per_page=per_page,
+            )
         return Response.json({
             "data":     [_post_to_dict(p) for p in posts],
             "total":    total,
@@ -223,6 +247,11 @@ def register_api_routes(router: Router, loader=None) -> None:
                 meta_title = body.get("meta_title", "") if isinstance(body.get("meta_title", ""), str) else "",
                 meta_desc  = body.get("meta_desc",  "") if isinstance(body.get("meta_desc",  ""), str) else "",
             )
+            from cms.taxonomy.service import set_object_terms
+            if isinstance(body.get("categories"), list):
+                set_object_terms(post.id, "category", body["categories"], create_missing=False)
+            if isinstance(body.get("tags"), list):
+                set_object_terms(post.id, "post_tag", body["tags"], create_missing=True)
         except ValidationError as e:
             return _json_err(str(e), "VALIDATION_ERROR")
 
@@ -271,6 +300,11 @@ def register_api_routes(router: Router, loader=None) -> None:
                 status      = new_status,
                 change_note = body.get("change_note", "API update") if isinstance(body.get("change_note"), str) else "API update",
             )
+            from cms.taxonomy.service import set_object_terms
+            if isinstance(body.get("categories"), list):
+                set_object_terms(post.id, "category", body["categories"], create_missing=False)
+            if isinstance(body.get("tags"), list):
+                set_object_terms(post.id, "post_tag", body["tags"], create_missing=True)
         except ValidationError as e:
             return _json_err(str(e), "VALIDATION_ERROR")
 
@@ -318,3 +352,108 @@ def register_api_routes(router: Router, loader=None) -> None:
             "total":   len(combined),
             "data":    [_post_to_dict(p) for p in combined],
         })
+
+    # ── Taxonomies & Terms ────────────────────────────────────────────────────
+
+    @router.get("/api/taxonomies")
+    def api_taxonomies(request: Request) -> Response:
+        from cms.taxonomy.service import get_taxonomies
+        return Response.json({"data": get_taxonomies()})
+
+    def _term_collection(request: Request, taxonomy: str) -> Response:
+        from cms.taxonomy.service import (
+            TaxonomyError, create_term, get_taxonomy, list_terms,
+        )
+        cfg = get_taxonomy(taxonomy)
+        if not cfg:
+            return _json_err(f"Taxonomy '{taxonomy}' not found.", "NOT_FOUND", 404)
+        if request.method == "POST":
+            if err := _require_auth(request):
+                return err
+            if err := _require_cap(request, cfg["manage_cap"]):
+                return err
+            raw = request.json
+            if not isinstance(raw, dict):
+                return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            name = raw.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return _json_err("'name' is required.", "VALIDATION_ERROR")
+            try:
+                term = create_term(
+                    taxonomy,
+                    name,
+                    slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
+                    description=raw.get("description", "") if isinstance(raw.get("description", ""), str) else "",
+                    parent=int(raw.get("parent", 0) or 0),
+                )
+                return Response.json({"data": term}, status=201)
+            except (ValueError, TaxonomyError) as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR")
+        search = request.query_string.get("search", "")
+        hide_empty = request.query_string.get("hide_empty", "").lower() in ("1", "true")
+        items = list_terms(taxonomy, search=search, hide_empty=hide_empty)
+        return Response.json({"data": items, "total": len(items)})
+
+    def _term_resource(request: Request, taxonomy: str, key: str) -> Response:
+        from cms.taxonomy.service import (
+            TaxonomyError, TermNotFoundError, delete_term, get_taxonomy, get_term, update_term,
+        )
+        cfg = get_taxonomy(taxonomy)
+        if not cfg:
+            return _json_err(f"Taxonomy '{taxonomy}' not found.", "NOT_FOUND", 404)
+        term = get_term(taxonomy, term_id=int(key)) if key.isdigit() else get_term(taxonomy, slug=key)
+        if request.method == "GET":
+            if not term:
+                return _json_err("Term not found.", "NOT_FOUND", 404)
+            return Response.json({"data": term})
+        if err := _require_auth(request):
+            return err
+        if err := _require_cap(request, cfg["manage_cap"]):
+            return err
+        if not term:
+            return _json_err("Term not found.", "NOT_FOUND", 404)
+        if request.method == "DELETE":
+            try:
+                delete_term(taxonomy, term["term_id"])
+                return Response.json({"deleted": True, "id": term["term_id"]})
+            except TaxonomyError as exc:
+                return _json_err(str(exc), "VALIDATION_ERROR", 400)
+        raw = request.json
+        if not isinstance(raw, dict):
+            return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+        try:
+            updated = update_term(
+                taxonomy,
+                term["term_id"],
+                name=raw.get("name") if isinstance(raw.get("name"), str) else None,
+                slug=raw.get("slug") if isinstance(raw.get("slug"), str) else None,
+                description=raw.get("description") if isinstance(raw.get("description"), str) else None,
+                parent=int(raw["parent"]) if "parent" in raw and raw["parent"] is not None else None,
+            )
+            return Response.json({"data": updated})
+        except (ValueError, TaxonomyError, TermNotFoundError) as exc:
+            return _json_err(str(exc), "VALIDATION_ERROR")
+
+    @router.route("/api/categories", methods=["GET", "POST"])
+    def api_categories(request: Request) -> Response:
+        return _term_collection(request, "category")
+
+    @router.route("/api/categories/<key>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_category_resource(request: Request, key: str) -> Response:
+        return _term_resource(request, "category", key)
+
+    @router.route("/api/tags", methods=["GET", "POST"])
+    def api_tags(request: Request) -> Response:
+        return _term_collection(request, "post_tag")
+
+    @router.route("/api/tags/<key>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_tag_resource(request: Request, key: str) -> Response:
+        return _term_resource(request, "post_tag", key)
+
+    @router.route("/api/terms/<taxonomy>", methods=["GET", "POST"])
+    def api_terms_collection(request: Request, taxonomy: str) -> Response:
+        return _term_collection(request, taxonomy)
+
+    @router.route("/api/terms/<taxonomy>/<key>", methods=["GET", "PUT", "PATCH", "DELETE"])
+    def api_terms_resource(request: Request, taxonomy: str, key: str) -> Response:
+        return _term_resource(request, taxonomy, key)

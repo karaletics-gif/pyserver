@@ -23,6 +23,19 @@
 <label for="body">Body</label><textarea id="body" name="body" required><?py if editing: ?><?= post.body ?><?py else: ?><?= form_body ?><?py end ?></textarea>
 <label for="meta_title">Meta title</label><input id="meta_title" name="meta_title" value="<?py if editing: ?><?= post.meta_title ?><?py end ?>">
 <label for="meta_desc">Meta description</label><input id="meta_desc" name="meta_desc" value="<?py if editing: ?><?= post.meta_desc ?><?py end ?>">
+<input type="hidden" name="tax_present" value="1">
+<?py if locals().get("all_categories"): ?>
+<fieldset style="margin:14px 0;border:1px solid #aab8b4;padding:10px 14px">
+  <legend>Categories</legend>
+  <?py for cat in all_categories: ?>
+    <label style="display:inline-flex;align-items:center;gap:6px;margin:4px 12px 4px 0">
+      <input type="checkbox" name="categories" value="<?= cat['term_id'] ?>" style="width:auto"<?py if cat['term_id'] in selected_cat_ids: ?> checked<?py end ?>>
+      <?= "— " * cat['depth'] ?><?= cat['name'] ?>
+    </label>
+  <?py end ?>
+</fieldset>
+<?py end ?>
+<label for="tags">Tags (comma-separated)</label><input id="tags" name="tags" value="<?= locals().get('post_tags_csv', '') ?>" placeholder="python, cms, guide">
 <?py if editing and post.is_published: ?>
 <button name="action" value="save">Update</button>
 <?py if can_publish: ?><button name="action" value="unpublish">Unpublish</button><?py end ?>

@@ -153,12 +153,18 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         if status not in ("published", "draft", "archived"):
             status = ""
         search = request.query_string.get("s", "").strip()
+        cat_filter = request.query_string.get("category", "").strip()
         try:
             paged = max(1, int(request.query_string.get("paged", "1")))
         except ValueError:
             paged = 1
 
         all_of_type = QuerySet(Post).filter(content_type=post_type).order_by("-created_at").all()
+        if cat_filter and post_type == "post":
+            from cms.taxonomy.service import get_objects_in_term
+            matched, _, _ = get_objects_in_term("category", cat_filter, post_type="post", status=None, per_page=10000)
+            allowed_ids = {m.id for m in matched}
+            all_of_type = [p for p in all_of_type if p.id in allowed_ids]
         others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
         if not can(request.user, others_cap):
             all_of_type = [p for p in all_of_type if p.author_id == request.user.id]
@@ -412,6 +418,11 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
         titles = {p.id: p.title for p in QuerySet(Post).all()}
         comments = QuerySet(Comment).order_by("-created_at").limit(100).all()
         return page(request, "comments.html", "comments", comments=comments, titles=titles)
+
+    # ── Taxonomies ───────────────────────────────────────────────────────────
+
+    from modules.admin.taxonomy import register_taxonomy_routes
+    register_taxonomy_routes(router, page, flash_redirect)
 
     # ── Appearance ───────────────────────────────────────────────────────────
 

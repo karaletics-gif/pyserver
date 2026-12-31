@@ -1,0 +1,74 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?>Edit <?= tax['singular'] ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading">Edit <?= tax['singular'] ?></h1>
+<a class="page-title-action" href="<?= list_url ?>">Back to <?= tax['label'] ?></a>
+<?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+
+<section class="card"><div class="inside">
+  <form method="POST" action="<?= self_url ?>">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="taxonomy" value="<?= tax_slug ?>">
+    <input type="hidden" name="tag_ID" value="<?= term['term_id'] ?>">
+    <input type="hidden" name="action" value="update">
+    <div class="form-field"><label for="t-name">Name</label><input type="text" id="t-name" name="name" class="regular-text" value="<?= term['name'] ?>" required></div>
+    <div class="form-field"><label for="t-slug">Slug</label><input type="text" id="t-slug" name="slug" class="regular-text" value="<?= term['slug'] ?>"></div>
+    <?py if tax['hierarchical']: ?>
+    <div class="form-field"><label for="t-parent">Parent <?= tax['singular'] ?></label>
+      <select id="t-parent" name="parent" class="regular-text">
+        <option value="0">None</option>
+        <?py for p in parent_choices: ?>
+        <option value="<?= p['term_id'] ?>"<?py if p['term_id'] == term['parent']: ?> selected<?py end ?>><?= "— " * p['depth'] ?><?= p['name'] ?></option>
+        <?py end ?>
+      </select>
+    </div>
+    <?py end ?>
+    <div class="form-field"><label for="t-desc">Description</label><textarea id="t-desc" name="description" rows="4"><?= term['description'] ?></textarea></div>
+    <button class="button button-primary" type="submit">Update</button>
+    <?py if tax['public']: ?><a class="button" href="<?= term['url'] ?>">View Archive</a><?py end ?>
+  </form>
+</div></section>
+
+<?py if other_tax: ?>
+<section class="card"><h2>Taxonomy Converter</h2><div class="inside">
+  <p>Convert this <?= tax['singular'].lower() ?> to a <?= other_label.lower() ?> (posts remain attached).</p>
+  <form method="POST" action="<?= self_url ?>">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="action" value="convert">
+    <input type="hidden" name="to_taxonomy" value="<?= other_tax ?>">
+    <button class="button" type="submit">Convert to <?= other_label ?></button>
+  </form>
+</div></section>
+<?py end ?>
+
+<section class="card"><h2>Term Meta</h2><div class="inside">
+  <?py if term_meta: ?>
+    <table class="wp-list-table" style="margin-bottom:14px">
+      <thead><tr><th>Key</th><th>Value</th><th>Action</th></tr></thead>
+      <tbody>
+        <?py for k, vals in term_meta.items(): ?>
+        <tr>
+          <td><code><?= k ?></code></td>
+          <td><?= ", ".join(str(v) for v in vals) ?></td>
+          <td>
+            <form class="inline" method="POST" action="<?= self_url ?>">
+              <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+              <input type="hidden" name="action" value="delete_meta">
+              <input type="hidden" name="meta_key" value="<?= k ?>">
+              <button class="button-link-delete">Delete</button>
+            </form>
+          </td>
+        </tr>
+        <?py end ?>
+      </tbody>
+    </table>
+  <?py else: ?><p class="muted">No term meta stored yet.</p><?py end ?>
+  <form method="POST" action="<?= self_url ?>" class="search-box">
+    <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+    <input type="hidden" name="action" value="add_meta">
+    <input type="text" name="meta_key" placeholder="meta_key" required>
+    <input type="text" name="meta_value" placeholder="value">
+    <button class="button" type="submit">Add / Update Meta</button>
+  </form>
+</div></section>
+<?py endblock ?>
