@@ -131,14 +131,43 @@ def register_api_routes(router: Router, loader=None, plugin_loader=None) -> None
             "theme":     active_theme,
         })
 
-    # ── Settings (public) ─────────────────────────────────────────────────────
+    # ── Settings (public read / admin write) ──────────────────────────────────
 
-    @router.get("/api/settings")
+    @router.route("/api/settings", methods=["GET", "POST", "PUT", "PATCH"])
     def api_settings(request: Request) -> Response:
+        from modules.api.wp_v2 import WRITABLE_SETTING_KEYS, _decorate_json_response
+        if request.method in ("POST", "PUT", "PATCH"):
+            if err := _require_auth(request):
+                return err
+            if err := _require_cap(request, "manage_options"):
+                return err
+            raw = request.json
+            if not isinstance(raw, dict):
+                return _json_err("JSON body must be an object.", "INVALID_JSON", 400)
+            from modules.admin.customizer import clean_url
+            for key, val in raw.items():
+                if key not in WRITABLE_SETTING_KEYS:
+                    continue
+                if key == "site_url":
+                    safe = clean_url(str(val).strip())
+                    if safe is None:
+                        return _json_err("Invalid site_url.", "VALIDATION_ERROR", 400)
+                    val = safe
+                elif key == "posts_per_page":
+                    try:
+                        n = int(val)
+                        if not 1 <= n <= 100:
+                            raise ValueError()
+                        val = str(n)
+                    except (TypeError, ValueError):
+                        return _json_err("posts_per_page must be 1–100.", "VALIDATION_ERROR", 400)
+                Setting.set_value(key, val)
+            return Response.json({"data": {k: Setting.get_value(k) for k in sorted(WRITABLE_SETTING_KEYS)}})
         public_keys = ("site_name", "site_tagline", "posts_per_page", "active_theme")
-        return Response.json({
+        resp = Response.json({
             "data": {k: Setting.get_value(k) for k in public_keys}
         })
+        return _decorate_json_response(resp, request.query_string.get("_fields", ""))
 
     # ── Post list ─────────────────────────────────────────────────────────────
 
@@ -910,3 +939,6 @@ def register_api_routes(router: Router, loader=None, plugin_loader=None) -> None
             return Response.json({"ok": True, "slug": slug, "action": action})
         except PluginError as exc:
             return _json_err(str(exc), "VALIDATION_ERROR", 400)
+
+    from modules.api.wp_v2 import register_wp_v2_routes
+    register_wp_v2_routes(router, loader=loader, plugin_loader=plugin_loader)

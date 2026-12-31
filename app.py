@@ -1395,7 +1395,8 @@ class _MaintenanceMiddleware:
             return resp
         return self._inner.dispatch(request)
 
-auth   = AuthMiddleware(_MaintenanceMiddleware(router))
+from modules.api.wp_v2 import APICORSMiddleware
+auth   = AuthMiddleware(APICORSMiddleware(_MaintenanceMiddleware(router)))
 logged = LoggingMiddleware(auth)
 server = Server(logged, host=config.HOST, port=config.PORT)
 

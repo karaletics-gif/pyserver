@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 25/25 Suites Passing)
+## Test Suite Status (All Green — 26/26 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -32,6 +32,16 @@
 | **Phase 2.4 Settings & Enqueue Smoke** | **`python tests/smoke_phase2_settings_enqueue.py`** | **PASS (`0`)** |
 | **Phase 2.5 Security & DB Sessions Smoke** | **`python tests/smoke_phase2_security_sessions.py`** | **PASS (`0`)** |
 | **Phase 3.1 Plugin System Smoke** | **`python tests/smoke_phase3_plugins.py`** | **PASS (`0`)** |
+| **Phase 3.2 REST v2 & Discovery Smoke** | **`python tests/smoke_phase3_rest_v2.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.2 — `/wp-json/` Discovery, `/wp/v2/*` Parity, Batch & CORS)
+
+- [x] Discovery index `/wp-json` & `/wp-json/` advertising `wp/v2` & `pyserver/v1` namespaces, auth methods, and route schemas (`modules/api/wp_v2.py`) — smoke tested
+- [x] `/wp-json/wp/v2/*` proxy aliases preserving caller auth/user, emitting `X-WP-Total` / `X-WP-TotalPages` pagination headers, and supporting `?_fields=` projection (`modules/api/wp_v2.py`) — smoke tested
+- [x] Configurable CORS middleware (`APICORSMiddleware`, `CORS_ORIGINS` env var, `OPTIONS` `204` preflight, disabled by default when unset) wired in `app.py` — smoke tested
+- [x] Complete core REST endpoints: `PATCH`/`PUT`/`POST /api/settings` (validated, `manage_options`), `/api/types`, `/api/statuses`, `/api/users` (safe public authors + admin CRUD), `/api/themes` & `/api/themes/<slug>/activate`, `/api/menus`, `/api/menu-locations`, `/api/sidebars`, `/api/widgets`, and `/api/batch/v1` (up to 25 sub-requests, blocks non-API & recursive paths) — smoke tested
 
 ---
 
@@ -231,7 +241,7 @@
 
 ### Phase 3 — Plugins, Full REST API, Tools & Ops
 11. [x] **Plugin System** — completed in Phase 3.1 (`blocks/plugin_loader.py`, `mu-plugins/`, `dropins/`, Recovery Mode, ZIP installer, Plugin Editor, `DISALLOW_FILE_MODS`, `/api/plugins`)
-12. [ ] **Complete `/wp-json/wp/v2/*` REST API** (discovery index, schemas, pages, media, comments, categories, tags, taxonomies, users, revisions, autosaves, menus, widgets, settings write, Application Passwords, batching, CORS)
+12. [x] **Complete `/wp-json/wp/v2/*` REST API** — completed in Phase 3.2 (block/FSE/oEmbed/Site Health/Abilities endpoints follow in later phases)
 13. [ ] **Tools, Site Health, WXR XML Import/Export & GDPR** (Site Health + REST, WXR export/import, converters, personal data export/erase)
 14. [ ] **Transients, Object Cache (Redis drop-in), ETag/304/Gzip, FTS5/FULLTEXT Search**
 15. [ ] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview**

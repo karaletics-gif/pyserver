@@ -41,7 +41,7 @@
 | 8 | Plugin System, MU-Plugins & Drop-Ins | ✅ Core Done | `blocks/plugin_loader.py` (AST metadata, lifecycle hooks, `uninstall.py`, dependency guards, safe ZIP installer, `mu-plugins/`, `dropins/` discovery, Recovery Mode crash isolation + alert email), admin screens, Plugin File Editor, `DISALLOW_FILE_MODS`, and `/api/plugins` implemented (Phase 3.1, smoke tested). |
 | 9 | Admin Panel (`wp-admin`) & Settings | 🟡 Mostly Done | All 7 classic Settings screens (General, Writing, Reading, Discussion, Media, Permalinks, Privacy), declarative Settings API, static front page, and Enqueue API implemented (Phase 2.4, smoke tested); still missing Connectors, Updates, Screen Options, Help Tabs, `admin-ajax`, Command Palette, DataViews. |
 | 10 | Tools, Site Health, Import/Export & Privacy | 🟡 Stub | Tools page is static text; missing Site Health, WXR Import/Export, converters, GDPR Personal Data Export/Erase, maintenance mode. |
-| 11 | REST API (`/wp/v2/*` & Namespaces) | 🟡 Minimal | Only 5 endpoints (`/api/health`, `settings`, `posts`, `posts/<slug>`, `search`); missing ~30+ core endpoints, `PATCH` server verb, Application Passwords, `_embed`, `_fields`, batching, schemas. |
+| 11 | REST API (`/wp/v2/*` & Namespaces) | ✅ Core v2 Done | `/wp-json/` discovery, `/wp/v2/*` proxy aliases, `X-WP-Total`/`X-WP-TotalPages`, `?_fields=`, CORS `OPTIONS` preflight, posts/pages/revisions/autosaves/media/comments/taxonomies/users/app-passwords/types/statuses/settings write/themes/plugins/menus/widgets/batch/v1 implemented (Phase 3.2, smoke tested); FSE/oEmbed/Abilities in later phases. |
 | 12 | Permalinks, Feeds, Sitemaps & SEO | ✅ Core Done | Rewrite API, configurable `permalink_structure`, `_wp_old_slug` 301 redirects, `?p=<id>` shortlink, RSS/Atom/RDF/comment feeds, `/wp-sitemap.xml`, `/robots.txt`, author & date archives, pretty pagination, canonical/OpenGraph/Twitter tags implemented (Phase 2.3, smoke tested; Settings UI in Phase 2.4). |
 | 13 | Cron, Email & Outbound HTTP | ✅ Implemented | DB-backed `blocks/cron.py` (+ `/py-cron.py`, scheduled publish & 30-day trash purge), `blocks/mail.py` (`smtplib` TLS/SSL/log/memory), and `blocks/http_client.py` (SSRF-guarded `urllib`) implemented (Phase 1.5, smoke tested). |
 | 14 | Caching & Performance | ❌ Missing | No Transients API, persistent Object Cache, page cache, `ETag`/`304`, compression, asset versioning, or FTS search. |
@@ -266,22 +266,22 @@ PyServer currently exposes **only 5 routes** under `/api/*`. WordPress exposes a
 | `/wp/v2/media` & `/media/<id>` (multipart + `Content-Disposition` upload) | ✅ Implemented (`/api/*`) | P1 | `GET/POST /api/media` (multipart + raw binary) & `GET/PUT/PATCH/DELETE /api/media/<id>` (Phase 2.2, smoke tested). |
 | `/wp/v2/comments` & `/comments/<id>` | ✅ Implemented (`/api/*`) | P1 | `GET/POST /api/comments`, `GET/PUT/PATCH/DELETE /api/comments/<id>` (Phase 2.1, smoke tested). |
 | `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/taxonomies`, `/wp/v2/<custom_tax>` | ✅ Implemented (`/api/*`) | P1 | `/api/taxonomies`, `/api/categories`, `/api/tags`, `/api/terms/<tax>` full CRUD + `?category=`/`?tag=` post filter (smoke tested). |
-| `/wp/v2/users`, `/users/<id>`, `/users/me` | ❌ Missing | P1 | User management + safe public author listing. |
+| `/wp/v2/users`, `/users/<id>`, `/users/me` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P1 | Safe public authors + admin CRUD (Phase 3.2, smoke tested). |
 | `/wp/v2/users/<id>/application-passwords` | ✅ Implemented (`/api/users/me/...`) | P2 | `GET /api/users/me`, `GET/POST /api/users/me/application-passwords`, `DELETE /api/users/me/application-passwords/<uuid>` + HTTP Basic Auth (Phase 1.6, smoke tested). |
-| `/wp/v2/types`, `/wp/v2/statuses` | ❌ Missing | P2 | Post type and post status metadata discovery. |
-| `/wp/v2/settings` (GET + POST/PUT) | 🟡 Read-Only | P2 | Currently `GET /api/settings` only; no authenticated updates. |
-| `/wp/v2/themes`, `/wp/v2/plugins` | ❌ Missing | P2 | List/inspect/activate/install themes & plugins. |
+| `/wp/v2/types`, `/wp/v2/statuses` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P2 | Post types & statuses metadata discovery (Phase 3.2, smoke tested). |
+| `/wp/v2/settings` (GET + POST/PUT) | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P2 | Public GET + validated `manage_options` POST/PUT/PATCH (Phase 3.2, smoke tested). |
+| `/wp/v2/themes`, `/wp/v2/plugins` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P2 | List & activate/deactivate themes and plugins (Phases 3.1–3.2, smoke tested). |
 | `/wp/v2/search` (posts + pages + terms + CPTs, `type`/`subtype`) | 🟡 Partial | P1 | Currently searches published post titles/bodies only; escape LIKE `%`/`_`. |
-| `/wp/v2/menus`, `/menu-items`, `/menu-locations` | ❌ Missing | P2 | Classic menu API. |
-| `/wp/v2/sidebars`, `/widgets`, `/widget-types` | ❌ Missing | P2 | Widget API. |
+| `/wp/v2/menus`, `/menu-items`, `/menu-locations` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P2 | Classic menu & locations endpoints (Phase 3.2, smoke tested). |
+| `/wp/v2/sidebars`, `/widgets`, `/widget-types` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P2 | Sidebars & widgets endpoints (Phase 3.2, smoke tested). |
 | `/wp/v2/blocks`, `/block-types`, `/block-patterns/patterns`, `/block-patterns/categories`, `/block-directory/search` | ❌ Missing | P3 | Block editor & patterns endpoints. |
 | `/wp/v2/templates`, `/template-parts`, `/navigation`, `/global-styles`, `/font-families`, `/font-collections` | ❌ Missing | P3 | Full Site Editing & Font Library APIs. |
-| `/wp/v2/batch/v1` | ❌ Missing | P3 | Multiple API requests in a single HTTP call. |
+| `/wp/v2/batch/v1` | ✅ Implemented (`/api/*` & `/wp/v2/*`) | P3 | Up to 25 sub-requests per call w/ path & recursion guards (Phase 3.2, smoke tested). |
 | `/oembed/1.0/embed` & `/oembed/1.0/proxy` | ❌ Missing | P2 | oEmbed provider & proxy. |
 | `/wp-site-health/v1/*` | ❌ Missing | P2 | Site Health background tests API. |
 | `/wp-block-editor/v1/*` | ❌ Missing | P3 | Block editor helper endpoints (URL details, exports, nav fallback). |
 | `/wp-abilities/v1/*` | ❌ Missing | P3 | WP 6.9–7.1 Abilities API discovery & execution. |
-| REST Auth (Application Passwords, JWT/OAuth hook, CORS preflight `OPTIONS`) | ❌ Missing | P1 | Replace broken `X-Session-Token` docstring; add `do_OPTIONS` & configurable CORS. |
+| REST Auth (Application Passwords, JWT/OAuth hook, CORS preflight `OPTIONS`) | ✅ Implemented | P1 | Application Passwords Basic Auth, `X-Session-Token`, `OPTIONS` preflight & `CORS_ORIGINS` middleware (Phases 1.6 & 3.2, smoke tested). |
 
 ---
 
