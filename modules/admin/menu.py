@@ -95,7 +95,15 @@ def _builtin_items() -> list[dict]:
             submenu_item("Profile", admin_url("profile"), "profile")], capability="list_users"),
         menu_item("profile", "Profile", admin_url("profile"), "\u2603", 75, capability="read"),
         menu_item("tools", "Tools", admin_url("tools"), "\u2692", 80, capability="manage_options"),
-        menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90, capability="manage_options"),
+        menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90, [
+            submenu_item("General", admin_url("options-general"), "general"),
+            submenu_item("Writing", admin_url("options-writing"), "writing"),
+            submenu_item("Reading", admin_url("options-reading"), "reading"),
+            submenu_item("Discussion", admin_url("options-discussion"), "discussion"),
+            submenu_item("Media", admin_url("options-media"), "media"),
+            submenu_item("Permalinks", admin_url("options-permalink"), "permalink"),
+            submenu_item("Privacy", admin_url("options-privacy"), "privacy"),
+        ], capability="manage_options"),
     ]
     for slug, config in get_post_types().items():
         if not config["show_in_menu"]:

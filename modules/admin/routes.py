@@ -1019,37 +1019,53 @@ def register_admin_routes(router, render, flash_redirect, loader) -> None:
     def tools_page(request: Request) -> Response:
         return page(request, "tools.html", "tools", upload_dir=str(config.UPLOAD_DIR))
 
+    from modules.admin.settings import register_settings_routes
+    register_settings_routes(router, page, flash_redirect)
+
     @router.any(url("options-general"))
     @require_capability("manage_options")
     def settings_page(request: Request) -> Response:
+        from modules.admin.customizer import clean_url
         if request.method == "POST":
             ppp = request.form.get("posts_per_page")
-            if ppp is not None:
+            if ppp is not None and ppp.strip():
                 try:
                     ppp_int = int(ppp.strip())
                     if not 1 <= ppp_int <= 100:
                         raise ValueError()
                 except ValueError:
                     return flash_redirect(url("options-general"), "Posts per page must be 1–100.", "err")
-                Setting.set_value("posts_per_page", str(ppp_int))
-            for key in ("site_name", "site_tagline"):
+                Setting.set_value("posts_per_page", str(ppp_int), group="reading")
+            raw_url = request.form.get("site_url")
+            if raw_url is not None and raw_url.strip():
+                safe = clean_url(raw_url.strip())
+                if safe is None:
+                    return flash_redirect(url("options-general"), "Site URL must start with http://, https://, or /.", "err")
+                Setting.set_value("site_url", safe, group="general")
+            for key in ("site_name", "site_tagline", "admin_email", "timezone_string", "date_format", "time_format", "start_of_week"):
                 val = request.form.get(key)
                 if val is not None:
-                    Setting.set_value(key, val.strip())
-            Setting.set_value("users_can_register", "1" if request.form.get("users_can_register") == "1" else "0")
+                    Setting.set_value(key, val.strip(), group="general")
+            Setting.set_value("users_can_register", "1" if request.form.get("users_can_register") == "1" else "0", group="general")
             dr = request.form.get("default_role", "").strip().lower()
             if dr in SELF_REGISTER_ROLES:
-                Setting.set_value("default_role", dr)
+                Setting.set_value("default_role", dr, group="general")
             return flash_redirect(url("options-general"), "Settings saved.", "ok")
         fields = [
             ("site_name", "Site Title", Setting.get_value("site_name", "")),
             ("site_tagline", "Tagline", Setting.get_value("site_tagline", "")),
+            ("site_url", "Site Address (URL)", Setting.get_value("site_url", "")),
+            ("admin_email", "Administration Email Address", Setting.get_value("admin_email", "")),
+            ("timezone_string", "Timezone (IANA)", Setting.get_value("timezone_string", "UTC")),
+            ("date_format", "Date Format", Setting.get_value("date_format", "%Y-%m-%d")),
+            ("time_format", "Time Format", Setting.get_value("time_format", "%H:%M")),
             ("posts_per_page", "Posts per page", Setting.get_value("posts_per_page", "10")),
         ]
         return page(
-            request, "settings.html", "settings",
+            request, "settings.html", "settings", "general",
             settings_fields=fields,
             users_can_register=str(Setting.get_value("users_can_register", "1")) in ("1", "true", "yes"),
             default_role=Setting.get_value("default_role", "member"),
             register_role_options=sorted(SELF_REGISTER_ROLES),
+            start_of_week=Setting.get_value("start_of_week", "1"),
         )

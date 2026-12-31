@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 22/22 Suites Passing)
+## Test Suite Status (All Green — 23/23 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -29,6 +29,16 @@
 | **Phase 2.1 Comments & Moderation Smoke** | **`python tests/smoke_phase2_comments.py`** | **PASS (`0`)** |
 | **Phase 2.2 Media Pipeline Smoke** | **`python tests/smoke_phase2_media.py`** | **PASS (`0`)** |
 | **Phase 2.3 Rewrites, Feeds, Sitemaps & SEO Smoke** | **`python tests/smoke_phase2_discovery.py`** | **PASS (`0`)** |
+| **Phase 2.4 Settings & Enqueue Smoke** | **`python tests/smoke_phase2_settings_enqueue.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 2.4 — All 7 Settings Screens, Settings API, Autoload Cache & Enqueue API)
+
+- [x] Declarative Settings API (`modules/admin/settings.py`, `templates/admin/options_page.html`) with `register_setting()`, validation (bounds/select/checkbox), `settings.saved` hook, and all 7 classic Settings screens linked in sidebar (`modules/admin/menu.py`): General (full: `site_url` w/ `clean_url`, `admin_email`, `timezone_string`, `date_format`, `time_format`, `start_of_week`, membership, default role), Writing, Reading (`show_on_front`, `page_on_front`, `page_for_posts`, `posts_per_page`, `posts_per_rss`, `rss_use_excerpt`, `blog_public`), Discussion, Media, Permalinks (presets + custom), and Privacy (policy selector + draft generator) — smoke tested
+- [x] Static front page & posts page routing wired into `app.py` (`/` renders `page_on_front` when `show_on_front == "page"`, `/pages/<posts-page>` renders blog listing) — smoke tested
+- [x] Per-connection `autoload` options cache in `cms/settings/model.py` (`preload_autoload()`, `clear_cache()`, automatic refresh on `set_value()`) — smoke tested
+- [x] Script & stylesheet Enqueue API (`cookie/enqueue.py`): `enqueue_style()`, `enqueue_script()`, `dequeue_*`, `add_inline_style()`, `add_inline_script()`, dependency topological sorting w/ cycle guard, `?ver=` cache busting, head vs footer placement, hooked into `theme.head` & `theme.footer` in `app.py` — smoke tested
 
 ---
 
@@ -197,7 +207,7 @@
 6. [x] **Comments System** — completed in Phase 2.1 (trackbacks/pingbacks remain optional P4)
 7. [x] **Media Pipeline** — completed in Phase 2.2 (install optional `Pillow` to activate server-side resize/crop/rotate/WebP thumbnails; AVIF/chunked upload optional later)
 8. [x] **Rewrite API, Permalinks, Feeds, Sitemaps & SEO** — completed in Phase 2.3 (Settings → Permalinks/Reading UI coming in Phase 2.4)
-9. [ ] **All 7 Settings Screens + Settings API + Enqueue API** (General, Writing, Reading, Discussion, Media, Permalinks, Privacy; `options` autoload request cache; `wp_enqueue_script`/`style` registry)
+9. [x] **All 7 Settings Screens + Settings API + Enqueue API** — completed in Phase 2.4
 10. [ ] **Persistent Sessions, Rate Limiting, Action Nonces, Secret Key & `bcrypt` (`$wp$2y$`) WP 6.8+ import compatibility**
 
 ### Phase 3 — Plugins, Full REST API, Tools & Ops

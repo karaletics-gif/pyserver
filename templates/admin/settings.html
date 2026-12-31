@@ -13,6 +13,14 @@
     <div class="form-field"><label for="default_role">New User Default Role</label>
       <select id="default_role" name="default_role"><?py for r in locals().get("register_role_options", ["member", "subscriber"]): ?><option value="<?= r ?>"<?py if locals().get("default_role", "member") == r: ?> selected<?py end ?>><?= r.title() ?></option><?py end ?></select>
     </div>
+    <div class="form-field"><label for="start_of_week">Week Starts On</label>
+      <?py _sow = str(locals().get("start_of_week", "1")); ?>
+      <select id="start_of_week" name="start_of_week">
+        <?py for idx, day in [("0","Sunday"),("1","Monday"),("2","Tuesday"),("3","Wednesday"),("4","Thursday"),("5","Friday"),("6","Saturday")]: ?>
+        <option value="<?= idx ?>"<?py if _sow == idx: ?> selected<?py end ?>><?= day ?></option>
+        <?py end ?>
+      </select>
+    </div>
     <button class="button button-primary">Save Changes</button>
   </form>
 </div></section>

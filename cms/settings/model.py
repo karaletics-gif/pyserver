@@ -34,25 +34,58 @@ class Setting(Model):
         import json
         return json.loads(self.value or "null")
 
+    # ── In-memory autoload cache (scoped per DB connection) ───────────
+
+    _cache_conn_id: int | None = None
+    _cache: dict[str, str | None] = {}
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        cls._cache_conn_id = None
+        cls._cache = {}
+
+    @classmethod
+    def preload_autoload(cls) -> dict[str, str | None]:
+        from database.orm import get_connection
+        conn = get_connection()
+        rows = cls.objects.filter(autoload="yes").all()
+        cls._cache = {r.key: r.value for r in rows}
+        cls._cache_conn_id = id(conn)
+        return dict(cls._cache)
+
     # ── Class-level helpers ────────────────────────────────────────────
 
     @classmethod
     def get_value(cls, key: str, default=None):
-        """Shorthand: Setting.get_value('site_name', 'My Site')"""
+        """Shorthand with per-connection autoload cache."""
+        from database.orm import get_connection
+        conn = get_connection()
+        if cls._cache_conn_id == id(conn) and key in cls._cache:
+            val = cls._cache[key]
+            return default if val is None else val
         try:
-            return cls.objects.get(key=key).value
+            val = cls.objects.get(key=key).value
         except cls.DoesNotExist:
             return default
+        if cls._cache_conn_id == id(conn):
+            cls._cache[key] = val
+        return val
 
     @classmethod
-    def set_value(cls, key: str, value, group: str = "general") -> "Setting":
-        """Upsert by key."""
+    def set_value(cls, key: str, value, group: str = "general", autoload: str = "yes") -> "Setting":
+        """Upsert by key and refresh autoload cache."""
+        from database.orm import get_connection
+        sval = str(value)
         try:
             setting = cls.objects.get(key=key)
-            setting.value = str(value)
+            setting.value = sval
+            if group:
+                setting.group = group
             setting.save()
         except cls.DoesNotExist:
-            setting = cls.objects.create(key=key, value=str(value), group=group)
+            setting = cls.objects.create(key=key, value=sval, group=group, autoload=autoload)
+        if cls._cache_conn_id == id(get_connection()):
+            cls._cache[key] = sval
         return setting
 
     def __repr__(self) -> str:

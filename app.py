@@ -87,6 +87,10 @@ _active_slug = Setting.get_value("active_theme", "default")
 try:    loader.activate(_active_slug)
 except ThemeError: loader.activate("default")
 
+from cookie.enqueue import assets as _assets
+hooks.add_filter("theme.head", lambda h: h + ("\n" + _assets.render_head() if _assets.render_head() else ""), priority=50)
+hooks.add_filter("theme.footer", lambda h: h + ("\n" + _assets.render_footer() if _assets.render_footer() else ""), priority=50)
+
 # Admin/auth pages use internal templates (not themed)
 _admin_tpl = TemplateEngine(
     base_dir=os.path.join(os.path.dirname(__file__), "templates")
@@ -182,6 +186,12 @@ def home(request: Request) -> Response:
             return Response.redirect(get_permalink(item))
         return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
     publish_due_scheduled_posts()
+    if Setting.get_value("show_on_front", "posts") == "page":
+        fp_id = str(Setting.get_value("page_on_front", "0") or "0")
+        if fp_id.isdigit() and int(fp_id) > 0:
+            fp = QuerySet(Post).filter(id=int(fp_id), content_type="page", status="published").first()
+            if fp is not None:
+                return cms_page(request, fp.slug)
     per_page = 6
     posts, total = list_posts(status="published", per_page=per_page, sticky_first=True)
     pages = (total + per_page - 1) // per_page if total else 0
@@ -918,6 +928,9 @@ def cms_page(request: Request, slug_path: str) -> Response:
     publish_due_scheduled_posts()
     try:
         page = get_page_by_path(slug_path)
+        pfp_id = str(Setting.get_value("page_for_posts", "0") or "0")
+        if pfp_id.isdigit() and int(pfp_id) == page.id and page.is_published:
+            return post_list(request)
         if not page.is_published and not can(request.user, "read_post", page):
             return Response.html(theme_render("404", request, {"page_title": "Page Not Found"}), status=404)
         if not _is_post_unlocked(request, page):
