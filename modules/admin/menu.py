@@ -99,7 +99,14 @@ def _builtin_items() -> list[dict]:
             submenu_item("Add New User", admin_url("user-new"), "new"),
             submenu_item("Profile", admin_url("profile"), "profile")], capability="list_users"),
         menu_item("profile", "Profile", admin_url("profile"), "\u2603", 75, capability="read"),
-        menu_item("tools", "Tools", admin_url("tools"), "\u2692", 80, capability="manage_options"),
+        menu_item("tools", "Tools", admin_url("tools"), "\u2692", 80, [
+            submenu_item("Available Tools", admin_url("tools"), "all"),
+            submenu_item("Import", admin_url("import"), "import"),
+            submenu_item("Export", admin_url("export"), "export"),
+            submenu_item("Site Health", admin_url("site-health"), "site-health"),
+            submenu_item("Export Personal Data", admin_url("export-personal-data"), "export-personal-data"),
+            submenu_item("Erase Personal Data", admin_url("erase-personal-data"), "erase-personal-data"),
+        ], capability="manage_options"),
         menu_item("settings", "Settings", admin_url("options-general"), "\u2699", 90, [
             submenu_item("General", admin_url("options-general"), "general"),
             submenu_item("Writing", admin_url("options-writing"), "writing"),

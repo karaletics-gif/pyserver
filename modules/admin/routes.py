@@ -1021,7 +1021,10 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
     @router.get(url("tools"))
     @require_capability("manage_options")
     def tools_page(request: Request) -> Response:
-        return page(request, "tools.html", "tools", upload_dir=str(config.UPLOAD_DIR))
+        return page(request, "tools.html", "tools", "all", upload_dir=str(config.UPLOAD_DIR))
+
+    from modules.admin.tools import register_tools_routes
+    register_tools_routes(router, page, flash_redirect, loader, plugin_loader=plugin_loader)
 
     from modules.admin.settings import register_settings_routes
     register_settings_routes(router, page, flash_redirect)

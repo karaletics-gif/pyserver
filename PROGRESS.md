@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-31  
 **Reference Spec:** [NeededToImplement.md](NeededToImplement.md) | **Baseline Audit:** [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 
-## Test Suite Status (All Green — 26/26 Suites Passing)
+## Test Suite Status (All Green — 27/27 Suites Passing)
 
 | Suite | Command | Result |
 | --- | --- | --- |
@@ -33,6 +33,16 @@
 | **Phase 2.5 Security & DB Sessions Smoke** | **`python tests/smoke_phase2_security_sessions.py`** | **PASS (`0`)** |
 | **Phase 3.1 Plugin System Smoke** | **`python tests/smoke_phase3_plugins.py`** | **PASS (`0`)** |
 | **Phase 3.2 REST v2 & Discovery Smoke** | **`python tests/smoke_phase3_rest_v2.py`** | **PASS (`0`)** |
+| **Phase 3.3 Tools, Site Health, WXR & GDPR Smoke** | **`python tests/smoke_phase3_tools.py`** | **PASS (`0`)** |
+
+---
+
+## ✅ Completed (Phase 3.3 — Site Health, WXR 1.2 XML Import/Export, GDPR & Tools Hub)
+
+- [x] Site Health diagnostics (`modules/admin/tools_services.py`, `/py-admin/site-health.py`, `GET /api/site-health`, `GET /wp-json/wp-site-health/v1/tests`, `manage_options`): runtime, DB connectivity, `DEBUG`, persistent secret key, writable uploads, DB session store, cron queue, paused plugins, optional Pillow, `blog_public`, plus JSON Debug Info — smoke tested
+- [x] WXR 1.2 XML Export & Import (`modules/admin/tools_services.py`, `/py-admin/export.py`, `/py-admin/import.py`): exports/imports posts, pages, authors, categories, tags, and `postmeta`; enforces XXE guard rejecting `<!DOCTYPE`/`<!ENTITY` declarations; fixed `core/request.py::_parse_multipart()` so accessing `request.files` no longer wipes already-parsed urlencoded `request.form` — smoke tested
+- [x] GDPR Personal Data Export & Erase (`modules/admin/tools_services.py`, `/py-admin/export-personal-data.py`, `/py-admin/erase-personal-data.py`): JSON export of user profile, non-secret `user_meta` (omits `_application_passwords`), posts, and comments; anonymization/erasure of profile, public `user_meta`, and comment PII; `privacy.export_personal_data` filter & `privacy.erase_personal_data` hook — smoke tested
+- [x] Upgraded Tools hub & sidebar menu (`templates/admin/tools.html`, `templates/admin/tools_pages.html`, `modules/admin/menu.py`, `modules/admin/routes.py`): 6 submenus under **Tools** linking Site Health, Categories/Tags Converter, Import, Export, Export Personal Data, and Erase Personal Data — smoke tested
 
 ---
 
@@ -242,7 +252,7 @@
 ### Phase 3 — Plugins, Full REST API, Tools & Ops
 11. [x] **Plugin System** — completed in Phase 3.1 (`blocks/plugin_loader.py`, `mu-plugins/`, `dropins/`, Recovery Mode, ZIP installer, Plugin Editor, `DISALLOW_FILE_MODS`, `/api/plugins`)
 12. [x] **Complete `/wp-json/wp/v2/*` REST API** — completed in Phase 3.2 (block/FSE/oEmbed/Site Health/Abilities endpoints follow in later phases)
-13. [ ] **Tools, Site Health, WXR XML Import/Export & GDPR** (Site Health + REST, WXR export/import, converters, personal data export/erase)
+13. [x] **Tools, Site Health, WXR XML Import/Export & GDPR** — completed in Phase 3.3 (Site Health UI + `/wp-site-health/v1/tests`, WXR 1.2 export/import w/ XXE guard, GDPR export/erase w/ hooks, upgraded Tools hub; optional `user_request` email confirmation workflow, RSS/CSV importer, and attachment download during WXR import remain optional enhancements)
 14. [ ] **Transients, Object Cache (Redis drop-in), ETag/304/Gzip, FTS5/FULLTEXT Search**
 15. [ ] **Customizer Changesets, Nested Menus, Built-in Widget Catalog, Live Inactive-Theme Preview**
 16. [ ] **CLI (`pywp`), Updater/Rollback, i18n/l10n + RTL + `zoneinfo`, 2FA, Audit Log, Accessibility Audit**

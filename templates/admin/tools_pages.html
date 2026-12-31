@@ -1,0 +1,73 @@
+<?py extend("layout.html") ?>
+<?py block "title": ?><?= page_heading ?><?py endblock ?>
+<?py block "content": ?>
+<h1 class="heading"><?= page_heading ?></h1>
+<?py if locals().get("error"): ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+
+<?py if tool_mode == "site-health": ?>
+  <section class="card"><h2>Status: <?= report['score'].replace('_', ' ').title() ?></h2><div class="inside">
+    <p>Good: <strong><?= report['counts']['good'] ?></strong> · Recommended: <strong><?= report['counts']['recommended'] ?></strong> · Critical: <strong><?= report['counts']['critical'] ?></strong></p>
+    <table class="wp-list-table"><thead><tr><th>Status</th><th>Category</th><th>Check</th><th>Details</th></tr></thead><tbody>
+      <?py for t in report['tests']: ?>
+      <tr>
+        <td><span class="status-pill<?py if t['status'] == 'good': ?> status-published<?py end ?>"><?= t['status'].title() ?></span></td>
+        <td><?= t['category'] ?></td>
+        <td><strong><?= t['label'] ?></strong></td>
+        <td><?= t['description'] ?></td>
+      </tr>
+      <?py end ?>
+    </tbody></table>
+  </div></section>
+  <section class="card"><h2>Debug Info</h2><div class="inside">
+    <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px"><?= debug_json ?></pre>
+  </div></section>
+
+<?py elif tool_mode == "export": ?>
+  <section class="card"><h2>Download WXR 1.2 XML</h2><div class="inside">
+    <form method="POST" action="/py-admin/export.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <div class="form-field"><label for="post_type">Content Type</label>
+        <select id="post_type" name="post_type"><option value="all">All content (Posts &amp; Pages)</option><option value="post">Posts</option><option value="page">Pages</option></select>
+      </div>
+      <div class="form-field"><label for="status">Status</label>
+        <select id="status" name="status"><option value="all">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>
+      </div>
+      <button class="button button-primary" type="submit">Download Export File</button>
+    </form>
+  </div></section>
+
+<?py elif tool_mode == "import": ?>
+  <?py if locals().get("import_result"): ?>
+    <div class="notice notice-success"><p>Imported <strong><?= import_result['imported'] ?></strong> item(s), created <strong><?= import_result['terms_created'] ?></strong> term(s), skipped <?= import_result['skipped'] ?>.</p></div>
+  <?py end ?>
+  <section class="card"><h2>Import WordPress eXtended RSS (WXR XML)</h2><div class="inside">
+    <form method="POST" action="/py-admin/import.py" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <div class="form-field"><label for="wxr_file">Upload .xml file</label><input type="file" id="wxr_file" name="wxr_file" accept=".xml,application/xml,text/xml"></div>
+      <div class="form-field"><label for="wxr_xml">Or paste WXR XML</label><textarea id="wxr_xml" name="wxr_xml" rows="8" placeholder="&lt;rss version=&quot;2.0&quot;&gt;..."></textarea></div>
+      <button class="button button-primary" type="submit">Run Importer</button>
+    </form>
+  </div></section>
+
+<?py elif tool_mode == "export-gdpr": ?>
+  <section class="card"><h2>Export User Personal Data (JSON)</h2><div class="inside">
+    <form method="POST" action="/py-admin/export-personal-data.py" class="search-box">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="email" name="email" placeholder="user@example.com" required>
+      <button class="button button-primary" type="submit">Download Report</button>
+    </form>
+  </div></section>
+
+<?py elif tool_mode == "erase-gdpr": ?>
+  <?py if locals().get("erase_result"): ?>
+    <div class="notice notice-success"><p>Anonymized <?= erase_result['comments_anonymized'] ?> comment(s). User profile anonymized: <strong><?= 'Yes' if erase_result['user_anonymized'] else 'No matching account' ?></strong>.</p></div>
+  <?py end ?>
+  <section class="card"><h2>Erase / Anonymize Personal Data</h2><div class="inside">
+    <form method="POST" action="/py-admin/erase-personal-data.py" class="search-box" onsubmit="return confirm('Anonymize personal data for this email?')">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="email" name="email" placeholder="user@example.com" required>
+      <button class="button button-primary" type="submit">Erase Personal Data</button>
+    </form>
+  </div></section>
+<?py end ?>
+<?py endblock ?>

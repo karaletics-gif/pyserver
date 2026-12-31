@@ -1,0 +1,106 @@
+"""
+modules/admin/tools.py – Admin routes for Site Health, WXR Import/Export,
+and GDPR Personal Data Export/Erase.
+"""
+
+from __future__ import annotations
+
+import json
+
+from core.request import Request
+from core.response import Response
+from modules.admin.tools_services import (
+    erase_personal_data,
+    export_personal_data,
+    export_wxr,
+    import_wxr,
+    run_site_health,
+)
+from modules.auth.permissions import require_capability
+
+
+def register_tools_routes(router, page, flash_redirect, loader, plugin_loader=None) -> None:
+    @router.get("/py-admin/site-health.py")
+    @require_capability("manage_options")
+    def site_health_page(request: Request) -> Response:
+        report = run_site_health(loader=loader, plugin_loader=plugin_loader)
+        return page(
+            request, "tools_pages.html", "tools", "site-health",
+            tool_mode="site-health",
+            page_heading="Site Health",
+            report=report,
+            debug_json=json.dumps(report["debug_info"], indent=2),
+        )
+
+    @router.any("/py-admin/export.py")
+    @require_capability("export")
+    def export_page(request: Request) -> Response:
+        if request.method == "POST":
+            ptype = request.form.get("post_type", "all")
+            status = request.form.get("status", "all")
+            host = request.header("Host", "localhost:8080")
+            proto = request.header("X-Forwarded-Proto", "http").split(",")[0].strip() or "http"
+            xml = export_wxr(post_type=ptype, status=status, base_url=f"{proto}://{host}")
+            resp = Response(body=xml, status=200, content_type="application/xml; charset=utf-8")
+            resp.set_header("Content-Disposition", 'attachment; filename="pyserver-export.xml"')
+            return resp
+        return page(request, "tools_pages.html", "tools", "export", tool_mode="export", page_heading="Export (WXR XML)")
+
+    @router.any("/py-admin/import.py")
+    @require_capability("import")
+    def import_page(request: Request) -> Response:
+        result = None
+        error = None
+        if request.method == "POST":
+            xml_text = ""
+            upload = request.files.get("wxr_file") if getattr(request, "files", None) else None
+            if upload and upload[0]:
+                xml_text = upload[2].decode("utf-8", errors="replace")
+            else:
+                xml_text = request.form.get("wxr_xml", "")
+            try:
+                result = import_wxr(xml_text, default_author_id=request.user.id)
+            except ValueError as exc:
+                error = str(exc)
+        return page(
+            request, "tools_pages.html", "tools", "import",
+            tool_mode="import", page_heading="Import (WXR XML)",
+            import_result=result, error=error,
+        )
+
+    @router.any("/py-admin/export-personal-data.py")
+    @require_capability("manage_options")
+    def export_gdpr_page(request: Request) -> Response:
+        error = None
+        if request.method == "POST":
+            try:
+                data = export_personal_data(request.form.get("email", ""))
+                resp = Response(
+                    body=json.dumps(data, indent=2, default=str),
+                    status=200,
+                    content_type="application/json; charset=utf-8",
+                )
+                resp.set_header("Content-Disposition", 'attachment; filename="personal-data-export.json"')
+                return resp
+            except ValueError as exc:
+                error = str(exc)
+        return page(
+            request, "tools_pages.html", "tools", "export-personal-data",
+            tool_mode="export-gdpr", page_heading="Export Personal Data", error=error,
+        )
+
+    @router.any("/py-admin/erase-personal-data.py")
+    @require_capability("manage_options")
+    def erase_gdpr_page(request: Request) -> Response:
+        error = None
+        result = None
+        if request.method == "POST":
+            try:
+                result = erase_personal_data(request.form.get("email", ""))
+            except ValueError as exc:
+                error = str(exc)
+        return page(
+            request, "tools_pages.html", "tools", "erase-personal-data",
+            tool_mode="erase-gdpr", page_heading="Erase Personal Data",
+            erase_result=result, error=error,
+        )

@@ -2,12 +2,23 @@
 <?py block "title": ?>Tools<?py endblock ?>
 <?py block "content": ?>
 <h1 class="heading">Tools</h1>
-<section class="card"><h2>Site information</h2><div class="inside">
-  <p>Database tables use the <code>py_</code> prefix and are created or migrated automatically at startup.</p>
-  <p>Media uploads are stored in <code><?= upload_dir ?></code>.</p>
-</div></section>
-<section class="card"><h2>Categories and Tags Converter</h2><div class="inside">
-  <p>Open any category or tag to convert it directly between taxonomies while preserving post assignments.</p>
-  <p><a class="button" href="/py-admin/edit-tags.py?taxonomy=category">Manage Categories</a> <a class="button" href="/py-admin/edit-tags.py?taxonomy=post_tag">Manage Tags</a></p>
-</div></section>
+<div class="dash-grid">
+  <section class="card"><h2>Site Information</h2><div class="inside">
+    <p>Database tables use the <code>py_</code> prefix and are created or migrated automatically at startup.</p>
+    <p>Media uploads are stored in <code><?= upload_dir ?></code>.</p>
+    <p><a class="button" href="/py-admin/site-health.py">Open Site Health</a></p>
+  </div></section>
+  <section class="card"><h2>Categories and Tags Converter</h2><div class="inside">
+    <p>Open any category or tag to convert it directly between taxonomies while preserving post assignments.</p>
+    <p><a class="button" href="/py-admin/edit-tags.py?taxonomy=category">Manage Categories</a> <a class="button" href="/py-admin/edit-tags.py?taxonomy=post_tag">Manage Tags</a></p>
+  </div></section>
+  <section class="card"><h2>Import &amp; Export (WXR XML)</h2><div class="inside">
+    <p>Migrate posts, pages, categories, tags, and custom fields to or from WordPress WXR 1.2 XML.</p>
+    <p><a class="button" href="/py-admin/import.py">Import XML</a> <a class="button" href="/py-admin/export.py">Export XML</a></p>
+  </div></section>
+  <section class="card"><h2>Privacy / GDPR Data Tools</h2><div class="inside">
+    <p>Export or anonymize personal data associated with any email address.</p>
+    <p><a class="button" href="/py-admin/export-personal-data.py">Export Personal Data</a> <a class="button" href="/py-admin/erase-personal-data.py">Erase Personal Data</a></p>
+  </div></section>
+</div>
 <?py endblock ?>

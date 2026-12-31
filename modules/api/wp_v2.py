@@ -349,6 +349,16 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
 
     # ── Batch v1 endpoint ─────────────────────────────────────────────────────
 
+    @router.get("/api/site-health")
+    @router.get("/wp-json/wp-site-health/v1/tests")
+    def api_site_health(request: Request) -> Response:
+        if not request.is_authenticated:
+            return _json_err("Authentication required.", "UNAUTHENTICATED", 401)
+        if not can(request.user, "manage_options"):
+            return _json_err("Requires manage_options capability.", "FORBIDDEN", 403)
+        from modules.admin.tools_services import run_site_health
+        return Response.json(run_site_health(loader=loader, plugin_loader=plugin_loader))
+
     @router.post("/api/batch/v1")
     def api_batch(request: Request) -> Response:
         raw = request.json

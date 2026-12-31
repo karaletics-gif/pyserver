@@ -93,10 +93,13 @@ class Request:
         from email.parser import BytesParser
         from email.policy import HTTP
 
-        self._form, self._form_all, self._files = {}, {}, {}
         ct = self.header("Content-Type")
         if "multipart/form-data" not in ct.lower() or not self.body:
+            self._files = {}
+            if self._form is None:
+                self._form, self._form_all = {}, {}
             return
+        self._form, self._form_all, self._files = {}, {}, {}
         message = BytesParser(policy=HTTP).parsebytes(
             b"Content-Type: " + ct.encode() + b"\r\n\r\n" + self.body
         )
