@@ -118,13 +118,17 @@ For local SQLite-only development and the test suite, set `DB_PATH` explicitly (
 
 ## Roles
 
+PyServer implements 6 WordPress-aligned roles with 40+ granular capabilities and object-level ownership (`meta_cap`):
+
 | Role | Capabilities |
 | --- | --- |
-| Admin | Manage users, roles, settings, themes, and content |
-| Editor | Create, edit, publish, and delete posts |
-| Member | Sign in and use member pages; cannot edit posts |
+| `admin` | Full site administration (`manage_options`, `manage_users`, `manage_roles`, `manage_settings`, plugins, themes, content) |
+| `editor` | Manage/edit/publish/delete all posts & pages, moderate comments, manage categories, upload media |
+| `author` | Create/edit/publish/delete own posts and upload media |
+| `contributor` | Create/edit own drafts and submit for review (`pending`); cannot publish or upload media |
+| `subscriber` / `member` | Sign in, manage own profile, and read public/member content |
 
-New registrations receive the Member role. An Admin can promote a user from `/py-admin`.
+New registrations receive the configured `default_role` (`subscriber`/`member` by default). Privileged roles cannot be self-assigned.
 
 ## Database Tables
 
@@ -136,8 +140,11 @@ Application tables use the `py_` prefix. The main tables correspond to the suppl
 | `py_posts`, `py_postmeta`, `py_post_revisions` | Posts, pages, content metadata, and revision history |
 | `py_terms`, `py_term_taxonomy`, `py_term_relationships`, `py_termmeta` | Categories/tags and object relationships |
 | `py_comments`, `py_commentmeta` | Comments and comment metadata |
-| `py_options` | Site options/settings |
-| `py_links` | Link records |
+| `py_options` | Site options/settings, transients (`_transient_*`), cron queue, encrypted connectors (`_connectors`) |
+| `py_links` | Link Manager records |
+| `sessions` | Persistent server-side sessions (SHA-256 `token_hash` primary key) |
+
+Additional tables are created on demand when those subsystems are invoked: `py_audit_log` (Security Audit Log), `py_posts_fts*` (SQLite FTS5 search index), and the 5 optional Multisite tables (`py_site`, `py_blogs`, `py_sitemeta`, `py_registration_log`, `py_signups`).
 
 The migration renames this project's legacy `users`, `posts`, `post_revisions`, and `settings` tables to their `py_` names. Existing `wp_` tables are renamed to `py_` where a target table does not already exist, then compatibility columns are added and WordPress user/post/option fields are copied into the fields used by this CMS. WordPress capability metadata maps administrator/editor users to the corresponding PyServer roles.
 
@@ -211,6 +218,10 @@ scripts/run_all_tests.py       Cross-platform runner for all 35 test suites
 templates/ & themes/           Admin/account templates and bundled Default & Minimal themes
 ```
 
+## Key Optional Environment Variables
+
+Beyond the core `HOST`, `PORT`, and `DB_*` variables in `.env.example`, PyServer recognizes: `SECRET_KEY` (auto-persisted if unset), `DEBUG`, `SECURE_COOKIES` (`auto`/`true`/`false`), `STRICT_ANON_CSRF`, `CORS_ORIGINS`, `CSP_POLICY`, `ENABLE_GZIP`, `DISALLOW_FILE_EDIT`, `DISALLOW_FILE_MODS`, `DISABLE_PY_CRON`, `CRON_SECRET`, `MAIL_BACKEND` (`smtp`/`log`/`memory`), `SMTP_*`, `MAIL_FROM`, `ENABLE_XMLRPC` (default `false`), and `MULTISITE` (default `false`).
+
 ## Current Limitations
 
-The automated test suite and CI run against in-memory SQLite (`:memory:`), `MAIL_BACKEND=memory`, and pluggable transports — live MySQL/MariaDB, live SMTP servers, external Redis drop-ins, optional `Pillow` image transforms, optional `bcrypt`, and live external LLM providers are not exercised in automated CI. For public production deployment, run behind TLS/reverse proxy (Apache/Nginx), set a strong `SECRET_KEY`, keep `DEBUG=false`, keep `ENABLE_XMLRPC=false`, and configure scheduled backups.
+The automated test suite and CI run against in-memory SQLite (`:memory:`), `MAIL_BACKEND=memory`, and pluggable transports — live MySQL/MariaDB, live SMTP servers, external Redis drop-ins, optional `Pillow` image transforms, optional `bcrypt`, and live external LLM providers are not exercised in automated CI. Theme files (`theme.py`) and templates execute **trusted Python with full `__builtins__`** (not sandboxed). For public production deployment, run behind TLS/reverse proxy (Apache/Nginx), set a strong `SECRET_KEY`, keep `DEBUG=false`, `DISALLOW_FILE_EDIT=true`, `DISALLOW_FILE_MODS=true`, and `ENABLE_XMLRPC=false`, and configure scheduled backups. See [PROGRESS.md](PROGRESS.md) and [NeededToImplement.md](NeededToImplement.md) for the authoritative status of all modules and pending hardening items.
