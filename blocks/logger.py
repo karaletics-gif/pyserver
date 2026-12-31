@@ -6,7 +6,7 @@ when configured.
 
 Usage
 -----
-    from core.logger import get_logger
+    from blocks.logger import get_logger
 
     log = get_logger("app")
     log.info("Server started", port=8080)
@@ -23,8 +23,11 @@ Usage
 from __future__ import annotations
 
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
@@ -62,14 +65,42 @@ _RESET = "\033[0m"
 _USE_COLOUR = sys.stdout.isatty()
 
 
-class Logger:
-    """A named logger.  Create via get_logger()."""
+_DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+_DEFAULT_BACKUP_COUNT = 5
 
-    def __init__(self, name: str, log_file: str | None = None) -> None:
-        self.name     = name
-        self._file    = open(log_file, "a", encoding="utf-8") if log_file else None
+
+class Logger:
+    """A named logger with optional RotatingFileHandler JSON-Lines output."""
+
+    def __init__(
+        self,
+        name: str,
+        log_file: str | None = None,
+        *,
+        max_bytes: int | None = None,
+        backup_count: int | None = None,
+    ) -> None:
+        self.name = name
+        self._lock = threading.Lock()
+        self._handler: RotatingFileHandler | None = None
+        if log_file:
+            mb = max_bytes if max_bytes is not None else int(os.environ.get("LOG_MAX_BYTES", _DEFAULT_MAX_BYTES))
+            bc = backup_count if backup_count is not None else int(os.environ.get("LOG_BACKUP_COUNT", _DEFAULT_BACKUP_COUNT))
+            handler = RotatingFileHandler(
+                log_file, maxBytes=max(1024, mb), backupCount=max(1, bc), encoding="utf-8"
+            )
+            handler.setFormatter(logging.Formatter("%(message)s"))
+            self._handler = handler
 
     # ── Core emit ─────────────────────────────────────────────────────────────
+
+    def close(self) -> None:
+        with self._lock:
+            if self._handler is not None:
+                try:
+                    self._handler.close()
+                finally:
+                    self._handler = None
 
     def _emit(self, level: int, message: str, **fields: Any) -> None:
         if level < _min_level():
@@ -86,18 +117,22 @@ class Logger:
 
         line = json.dumps(entry, default=str)
 
-        # Coloured human-readable stdout
-        colour = _COLOURS.get(level, "") if _USE_COLOUR else ""
-        reset  = _RESET if _USE_COLOUR else ""
-        ts_fmt = now.strftime("%H:%M:%S")
-        lvl    = _LEVEL_NAMES[level][:4]
-        extra  = "  " + "  ".join(f"{k}={v!r}" for k, v in fields.items()) if fields else ""
-        print(f"  {colour}{ts_fmt} {lvl:<4}{reset}  {self.name}: {message}{extra}")
+        with self._lock:
+            if os.environ.get("LOG_FORMAT", "text").lower() == "json":
+                print(line)
+            else:
+                colour = _COLOURS.get(level, "") if _USE_COLOUR else ""
+                reset  = _RESET if _USE_COLOUR else ""
+                ts_fmt = now.strftime("%H:%M:%S")
+                lvl    = _LEVEL_NAMES[level][:4]
+                extra  = "  " + "  ".join(f"{k}={v!r}" for k, v in fields.items()) if fields else ""
+                print(f"  {colour}{ts_fmt} {lvl:<4}{reset}  {self.name}: {message}{extra}")
 
-        # JSON to file if configured
-        if self._file:
-            self._file.write(line + "\n")
-            self._file.flush()
+            if self._handler is not None:
+                rec = logging.LogRecord(
+                    self.name, level, "", 0, line, (), None
+                )
+                self._handler.emit(rec)
 
     # ── Convenience methods ───────────────────────────────────────────────────
 

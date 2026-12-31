@@ -459,6 +459,10 @@ class ThemeLoader:
         except ImportError:
             namespace["settings"] = None
 
+        # Track every hook/filter registered by theme.py so switch() removes all of them
+        # (including non-theme.* custom hooks).
+        before_hooks = {k: {id(cb) for cb in v} for k, v in self.hooks._hooks.items()}
+        before_filters = {k: {id(cb) for cb in v} for k, v in self.hooks._filters.items()}
         try:
             with open(functions_path, encoding="utf-8") as fh:
                 source = fh.read()
@@ -469,6 +473,20 @@ class ThemeLoader:
                 f"Error executing theme.py for theme '{theme.slug}':\n"
                 + traceback.format_exc()
             )
+        if not hasattr(self, "_theme_hooks"):
+            self._theme_hooks = []
+        if not hasattr(self, "_theme_filters"):
+            self._theme_filters = []
+        for hname, cbs in self.hooks._hooks.items():
+            seen = before_hooks.get(hname, set())
+            for cb in cbs:
+                if id(cb) not in seen:
+                    self._theme_hooks.append((hname, cb))
+        for fname, cbs in self.hooks._filters.items():
+            seen = before_filters.get(fname, set())
+            for cb in cbs:
+                if id(cb) not in seen:
+                    self._theme_filters.append((fname, cb))
 
         # Store the namespace so theme.py can register named functions
         theme._module  = type(sys)("theme")
@@ -524,8 +542,20 @@ class ThemeLoader:
         # Snapshot current theme hooks so we can restore on failure
         hooks_backup  = {k: list(v) for k, v in self.hooks._hooks.items()}
         filter_backup = {k: list(v) for k, v in self.hooks._filters.items()}
+        th_backup = list(getattr(self, "_theme_hooks", []))
+        tf_backup = list(getattr(self, "_theme_filters", []))
 
-        # Clear theme-specific hooks so old registrations don't bleed over
+        # Remove every hook/filter explicitly registered by previous theme.py
+        for hname, cb in th_backup:
+            if hname in self.hooks._hooks:
+                self.hooks._hooks[hname] = [e for e in self.hooks._hooks[hname] if e is not cb]
+        for fname, cb in tf_backup:
+            if fname in self.hooks._filters:
+                self.hooks._filters[fname] = [e for e in self.hooks._filters[fname] if e is not cb]
+        self._theme_hooks = []
+        self._theme_filters = []
+
+        # Also clear theme.*/template.* namespaces as a safety belt
         for hook_name in list(self.hooks._hooks.keys()):
             if hook_name.startswith("theme.") or hook_name.startswith("template."):
                 self.hooks._hooks[hook_name] = []
@@ -546,6 +576,8 @@ class ThemeLoader:
             self.hooks._hooks.update(hooks_backup)
             self.hooks._filters.clear()
             self.hooks._filters.update(filter_backup)
+            self._theme_hooks = th_backup
+            self._theme_filters = tf_backup
             self._apply_core()
             raise
 

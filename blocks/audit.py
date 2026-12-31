@@ -115,16 +115,61 @@ def register_audit_hooks(hooks) -> None:
         return (request.header("X-Forwarded-For", "").split(",")[0].strip()
                 or request.header("X-Real-IP", "") or "")
 
-    hooks.add_hook(
-        "auth.login.after",
-        lambda user, token=None, request=None: log_event(
-            "auth.login", actor=user, ip=_ip(request), message="Signed in"
-        ),
-    )
+    def _on_login_after(user, token=None, request=None) -> None:
+        req = request if request is not None else (token if hasattr(token, "header") else None)
+        log_event("auth.login", actor=user, ip=_ip(req), message="Signed in")
+
+    hooks.add_hook("auth.login.after", _on_login_after)
     hooks.add_hook(
         "auth.login.failed",
         lambda email="", error="", request=None: log_event(
             "auth.login_failed", actor_email=str(email), ip=_ip(request), message=str(error)[:200]
+        ),
+    )
+    hooks.add_hook(
+        "auth.role_changed",
+        lambda actor=None, target=None, old_role="", new_role="", request=None: log_event(
+            "auth.role_changed", actor=actor, ip=_ip(request),
+            target_type="user", target_id=getattr(target, "id", ""),
+            message=f"Role changed {old_role} -> {new_role} for {getattr(target, 'email', '')}",
+        ),
+    )
+    hooks.add_hook(
+        "auth.password_reset",
+        lambda user=None, request=None: log_event(
+            "auth.password_reset", actor=user, ip=_ip(request),
+            target_type="user", target_id=getattr(user, "id", ""),
+            message="Password reset completed",
+        ),
+    )
+    hooks.add_hook(
+        "theme.activated",
+        lambda theme=None: log_event(
+            "theme.activated", target_type="theme",
+            target_id=getattr(theme, "slug", str(theme or "")),
+            message=f"Theme activated: {getattr(theme, 'slug', theme)}",
+        ),
+    )
+    hooks.add_hook(
+        "theme.edited",
+        lambda slug="", filename="", request=None: log_event(
+            "theme.edited", actor=getattr(request, "user", None), ip=_ip(request),
+            target_type="theme", target_id=str(slug),
+            message=f"Edited theme file {slug}/{filename}",
+        ),
+    )
+    hooks.add_hook(
+        "plugin.activated",
+        lambda slug="", request=None: log_event(
+            "plugin.activated", actor=getattr(request, "user", None), ip=_ip(request),
+            target_type="plugin", target_id=str(slug), message=f"Plugin activated: {slug}",
+        ),
+    )
+    hooks.add_hook(
+        "plugin.deactivated",
+        lambda slug="", request=None: log_event(
+            "plugin.deactivated", actor=getattr(request, "user", None), ip=_ip(request),
+            target_type="plugin", target_id=str(slug), message=f"Plugin deactivated: {slug}",
         ),
     )
     hooks.add_hook(

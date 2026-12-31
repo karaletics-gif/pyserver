@@ -414,8 +414,19 @@ def register_appearance_routes(router, page, flash_redirect, loader) -> None:
                 except SyntaxError as exc:
                     error = f"Python syntax error on line {exc.lineno}: {exc.msg}"
             if not error:
-                with open(target, "w", encoding="utf-8", newline="\n") as fh:
-                    fh.write(content)
+                import tempfile
+                fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                        fh.write(content)
+                    os.replace(tmp_path, target)
+                except Exception:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    raise
+                hooks.run_hook("theme.edited", slug, filename, request)
                 active = loader.active
                 if slug in (active.slug, active.parent_slug):
                     problem = _activate(active.slug)

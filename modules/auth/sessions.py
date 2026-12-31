@@ -5,8 +5,9 @@ Design
 ------
   • Sessions are stored in memory (a dict keyed by a random token).
   • The token is sent to the browser as an HttpOnly, SameSite=Lax cookie.
-  • Each session has a configurable TTL (default 8 hours); idle sessions
-    are reaped lazily on every 100th read.
+  • Each session enforces an absolute TTL (default 8 hours) AND a sliding
+    idle TTL (default equal to absolute TTL); expired sessions are reaped
+    lazily on every 100th read.
   • For production, swap _store for a Redis/SQLite-backed implementation
     by replacing SessionStore with a compatible class.
 
@@ -57,8 +58,9 @@ class SessionStore:
     TOKEN_BYTES  = 32
     REAP_EVERY   = 100            # reap expired sessions every N reads
 
-    def __init__(self, ttl: int = DEFAULT_TTL) -> None:
-        self._ttl    = ttl
+    def __init__(self, ttl: int = DEFAULT_TTL, idle_ttl: int | None = None) -> None:
+        self._ttl      = ttl
+        self._idle_ttl = ttl if idle_ttl is None else max(1, int(idle_ttl))
         self._store: dict[str, dict] = {}
         self._lock   = threading.Lock()
         self._reads  = 0
@@ -140,13 +142,14 @@ class SessionStore:
                 self._reap_db()
             th = _token_hash(token)
             row = conn.execute(
-                'SELECT "data_json", "expires_at" FROM "sessions" WHERE "token_hash" = ?',
+                'SELECT "data_json", "expires_at", "accessed_at" FROM "sessions" WHERE "token_hash" = ?',
                 [th],
             ).fetchone()
             if row is None:
                 return None
             exp = float(row["expires_at"])
-            if now > exp:
+            accessed = float(row["accessed_at"] if row["accessed_at"] is not None else now)
+            if now > exp or (now - accessed > self._idle_ttl):
                 conn.execute('DELETE FROM "sessions" WHERE "token_hash" = ?', [th])
                 conn.commit()
                 return None
@@ -166,7 +169,7 @@ class SessionStore:
             entry = self._store.get(token)
             if entry is None:
                 return None
-            if now - entry["_created"] > self._ttl:
+            if (now - entry["_created"] > self._ttl) or (now - entry["_accessed"] > self._idle_ttl):
                 del self._store[token]
                 return None
 
@@ -356,7 +359,7 @@ class SessionStore:
         """Remove expired sessions. Must be called with _lock held."""
         now     = time.time()
         expired = [t for t, d in self._store.items()
-                   if now - d["_created"] > self._ttl]
+                   if (now - d["_created"] > self._ttl) or (now - d["_accessed"] > self._idle_ttl)]
         for t in expired:
             del self._store[t]
 

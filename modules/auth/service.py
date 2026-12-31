@@ -442,6 +442,8 @@ def reset_password(
     user.user_activation_key = ""
     user.save()
     sessions.delete_for_user(user.id)
+    from cookie.hooks import hooks
+    hooks.run_hook("auth.password_reset", user=user)
     return user
 
 

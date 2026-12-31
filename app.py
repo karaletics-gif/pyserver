@@ -1353,7 +1353,10 @@ def admin_change_role(request: Request, uid: str) -> Response:
         new_role = request.form.get("role", "")
         if target_id == request.user.id and new_role != "admin":
             return _redirect_with_flash("/py-admin/users.py", "You cannot remove your own admin role.", "err")
+        target_user = QuerySet(User).get(id=target_id)
+        old_role = target_user.role
         update_role(target_id, new_role, changed_by=request.user)
+        hooks.run_hook("auth.role_changed", actor=request.user, target=target_user, old_role=old_role, new_role=new_role, request=request)
         return _redirect_with_flash("/py-admin/users.py", "Role updated.")
     except (ValueError, AuthError) as e:
         return _redirect_with_flash("/py-admin/users.py", str(e), "err")
