@@ -388,6 +388,10 @@ def _editor_ctx(request, post=None, editing=False, error=None,
     authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
     autosave_html = ""
     notes_html = ""
+    block_canvas_html = ""
+    if getattr(request.user, "rich_editing", 1):
+        from cms.content.editor_ui import render_block_canvas
+        block_canvas_html = render_block_canvas()
     if editing and post and post.id:
         from cms.content.editor_ui import render_autosave_ui, render_notes_panel
         from cms.content.service import get_latest_autosave
@@ -403,6 +407,7 @@ def _editor_ctx(request, post=None, editing=False, error=None,
         "authors_list": authors_list,
         "autosave_html": autosave_html,
         "notes_html": notes_html,
+        "block_canvas_html": block_canvas_html,
         "error": error, "flash_ok": flash_ok,
         "form_title": form_title, "form_body": form_body,
         "all_categories": all_cats,

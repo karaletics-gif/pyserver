@@ -22,6 +22,7 @@
       <button type="button" class="button" id="py-preview-toggle" data-csrf="<?= csrf_token ?>">Preview</button>
     </div>
     <?py end ?>
+    <?=! locals().get("block_canvas_html", "") ?>
     <textarea id="body" name="body" rows="14" placeholder="Content"><?= form.get('body', item.body if item else '') ?></textarea>
     <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
     <div id="py-preview-pane" hidden style="border:1px solid #c3c4c7;background:#fff;padding:14px;margin-top:8px"></div>

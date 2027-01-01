@@ -459,6 +459,10 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
         authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
         autosave_html = ""
         notes_html = ""
+        block_canvas_html = ""
+        if getattr(request.user, "rich_editing", 1):
+            from cms.content.editor_ui import render_block_canvas
+            block_canvas_html = render_block_canvas()
         if item and item.id:
             from blocks.csrf import csrf_token_for
             from cms.content.editor_ui import render_autosave_ui, render_notes_panel
@@ -472,6 +476,7 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
             error=error, can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
             can_edit_others=can_edit_others, authors_list=authors_list,
             autosave_html=autosave_html, notes_html=notes_html,
+            block_canvas_html=block_canvas_html,
             post_type=post_type, type_singular=config_type["singular"],
             media_items=media_items,
             featured_id=get_featured_image_id(item.id) if item else None,

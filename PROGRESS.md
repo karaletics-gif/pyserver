@@ -11,9 +11,9 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 8.2** (FSE Frontend Template Rendering & Style Variations UI).
+- **Latest Completed Phase:** **Phase 8.3** (Lightweight JS Visual Block Editor Canvas).
 - **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **177 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems remain partial or future scope.
-- **Current Test Status:** **44/44 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Current Test Status:** **45/45 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
 - **Known Environment / Verification Limitations:**
   - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
   - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
@@ -28,7 +28,8 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 8.2** | FSE Frontend Template Rendering & Style Variations UI | *(this commit)* | `blocks/registry.py` (`core/template-part` w/ cycle guard, `core/post-title`, `core/post-content`, reading `block["_context"]`), `blocks/global_styles.py` (`render_custom_fse_template()`), `app.py` (`theme_render()` override check), `modules/admin/site_editor.py` + `templates/admin/site_editor.html` (`apply_variation`, `reset_template`, `reset_part`) | `tests/smoke_phase8_fse_frontend.py` & `scripts/run_all_tests.py` PASS (44/44) | Bundled themes still use classic `.html` files until Phase 9 adds a flagship block theme + `styles/*.json` variations. |
+| **Phase 8.3** | Lightweight JS Visual Block Editor Canvas | *(this commit)* | `cms/content/editor_ui.py` (`render_block_canvas()` w/ 10 core blocks + pattern inserter, move up/down/duplicate/delete, raw-block fallback, `<!-- wp:... -->` sync into `#body`, `rich_editing` guard), `app.py`, `modules/admin/routes.py`, `templates/admin/post_edit.html`, `themes/{default,minimal}/editor.html` | `tests/smoke_phase8_block_canvas.py` & `scripts/run_all_tests.py` PASS (45/45) | Zero-dep card composer (no drag-and-drop or full Gutenberg React inspector sidebar); JS interactions not executed in headless browser here. |
+| **Phase 8.2** | FSE Frontend Template Rendering & Style Variations UI | `1e2c1c7` | `blocks/registry.py` (`core/template-part` w/ cycle guard, `core/post-title`, `core/post-content`, reading `block["_context"]`), `blocks/global_styles.py` (`render_custom_fse_template()`), `app.py` (`theme_render()` override check), `modules/admin/site_editor.py` + `templates/admin/site_editor.html` (`apply_variation`, `reset_template`, `reset_part`) | `tests/smoke_phase8_fse_frontend.py` & `scripts/run_all_tests.py` PASS (44/44) | Bundled themes still use classic `.html` files until Phase 9 adds a flagship block theme + `styles/*.json` variations. |
 | **Phase 8.1** | Editorial Notes Sidebar UI & Client-Side Autosave Timer | `db95aa4` | `cms/content/editor_ui.py` (shared zero-dep `render_autosave_ui()`, `render_notes_panel()`, XSS-safe JSON escaping), `app.py` (post & page `/posts/<slug>/autosave` lookup + `_editor_ctx`), `modules/admin/routes.py` (`_editor`), `templates/admin/post_edit.html` (`id="title"`), `themes/{default,minimal}/editor.html` | `tests/smoke_phase8_editor_ux.py` & `scripts/run_all_tests.py` PASS (43/43) | Periodic JS autosave fires every 30s on diff; client-side JS runs in browsers (not executed in headless DOM test). |
 | **Phase 7.3** | i18n Locale Selector & Core Admin UI Wrapping | `e35c7b6` | `blocks/i18n.py` (`AVAILABLE_LOCALES`, `get_available_locales()`, `get_user_locale()`, expanded `es_ES`/`ar` catalogs), `modules/admin/menu.py` (`__(..., locale=...)` menu & submenu labels), `modules/admin/routes.py` + `app.py` (thread-safe per-user `tr`/`html_lang`/`html_dir`, validated `locale` save on `/admin/settings` & `options-general.py`, `user_locale` meta on Profile), `templates/admin/{layout,index,settings,profile}.html` | `tests/smoke_phase7_i18n.py` & `scripts/run_all_tests.py` PASS (42/42) | Full downloadable language packs / `.po`/`.mo` importer remain Future Scope (§4 item #13); theme string wrapping & remaining sub-page labels can expand incrementally. |
 | **Phase 7.2** | Frontend Admin Bar, `admin-ajax` / `admin-post` & Dashboard Widgets | `eae7cd2` | `app.py` (sticky `#py-front-adminbar` honoring `show_admin_bar_front`), `modules/admin/dashboard.py` (`register_dashboard_widget()`, Screen Options in `py_usermeta`, `register_ajax_action()`, `register_admin_post_action()`, optional `_wpnonce` check), `/py-admin/{admin-ajax,admin-post,screen-options}.py`, `templates/admin/index.html` + `static/admin/admin.css` (collapsible `<details>` cards, Screen Options & Help tabs), `edit_list` per-user `per_page` | `tests/smoke_phase7_admin_dx.py` & `scripts/run_all_tests.py` PASS (41/41) | Widget collapse state toggle currently uses native HTML `<details>` (persisting collapsed state via POST works via API, without JS auto-save on click). |
@@ -68,7 +69,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Test Suite Results (Re-Verified 2027-01-01)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **44/44 suites passed** (`exit 0`, ~81s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **45/45 suites passed** (`exit 0`, ~80s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
@@ -107,7 +108,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## D. Completed Feature Inventory (Summary by Domain)
 
-See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 64-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
+See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 65-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
 
 - **Core HTTP, Server & Infrastructure:** Threaded server, `PATCH`/`HEAD`/`OPTIONS`, `413` body cap, WSGI adapter, native binary responses, router regex/path wildcards, Mail API, SSRF-guarded HTTP client, DB-backed Cron scheduler.
 - **Auth, Roles & Security:** 6 roles + 40+ caps + `meta_cap`, User CRUD/bulk/reassign, self-service profile, password reset, email verification, Gravatar, User Meta UI, Application Passwords, DB-backed hashed sessions, HMAC nonces, auto-persisted `SECRET_KEY`, rate limiting, Audit Log, hardening headers + optional `CSP_POLICY`.
@@ -122,14 +123,15 @@ See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-function
 All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.md):
 - **Completed with Limitations (26 items):** [NeededToImplement.md §2](NeededToImplement.md#section-2-completed-with-limitations)
 - **Partially Implemented / Needs Verification (4 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
-- **Future Scope (18 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
+- **Future Scope (17 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
 
 ---
 
 ## F. Next Recommended Phase
 
-**Phase 8.3 — Lightweight JS Visual Block Editor Canvas:**
-1. Add an optional toggleable zero-dep visual block composer (Paragraph, Heading, Image, Group/Columns, Separator, Spacer, Latest Posts, synced `core/block` inserter, reorder up/down, delete) wired to `/api/block-types` and `/api/block-patterns/patterns`, serializing cleanly to `<!-- wp:... -->` markup inside `#body`.
-2. Add `tests/smoke_phase8_block_canvas.py` verifying editor UI wiring, block grammar round-trip, and safe server rendering via `do_blocks()`.
+**Phase 9.1 — Dedicated Theme Template Hierarchy, Editor Hooks & Style Variations:**
+1. Split dedicated `single.html`, `page.html`, `archive.html`, and `404.html` templates in `themes/default/` (and add `theme_head` / `theme_footer` to `themes/{default,minimal}/editor.html`).
+2. Add `themes/default/theme.json` + starter `styles/*.json` variations (`Midnight`, `Warm Paper`) selectable directly from Site Editor.
+3. Add `tests/smoke_phase9_themes.py` verifying every template hierarchy route and variation token output.
 
-*(Followed by **Phase 9** — Dedicated `single.html`/`page.html`/`archive.html`/`404.html` templates, flagship block theme with `styles/*.json` variations, WCAG 2.1 AA pass, and mobile admin sidebar drawer.)*
+*(Followed by **Phase 9.2** — WCAG 2.1 AA focus-trap / ARIA pass, mobile admin sidebar drawer & Customizer selective refresh JS.)*

@@ -36,6 +36,7 @@
   <button type="button" id="py-preview-toggle" data-csrf="<?= csrf_token ?>">Preview</button>
 </div>
 <?py end ?>
+<?=! locals().get("block_canvas_html", "") ?>
 <textarea id="body" name="body" required><?py if editing: ?><?= post.body ?><?py else: ?><?= form_body ?><?py end ?></textarea>
 <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
 <div id="py-preview-pane" hidden style="border:1px solid #aab8b4;background:#fff;padding:14px;margin:8px 0"></div>
