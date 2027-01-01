@@ -3,9 +3,10 @@
 <?py block "content": ?>
 <h1 class="heading"><?py if item: ?>Edit <?= type_singular ?><?py else: ?>Add <?= type_singular ?><?py end ?></h1>
 <?py if error: ?><div class="notice notice-error"><p><?= error ?></p></div><?py end ?>
+<?=! locals().get("autosave_html", "") ?>
 <form method="POST" action="<?py if item: ?>/py-admin/post.py?post=<?= item.id ?><?py else: ?>/py-admin/post-new.py?post_type=<?= post_type ?><?py end ?>">
   <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
-  <div class="form-field"><input type="text" name="title" placeholder="Add title" style="width:100%;font-size:20px;padding:6px 10px" value="<?= form.get('title', item.title if item else '') ?>" required></div>
+  <div class="form-field"><input type="text" id="title" name="title" placeholder="Add title" style="width:100%;font-size:20px;padding:6px 10px" value="<?= form.get('title', item.title if item else '') ?>" required></div>
   <div class="form-field">
     <?py if current_user is None or getattr(current_user, "rich_editing", 1): ?>
     <div class="py-editor-toolbar" role="toolbar" aria-label="Formatting" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
@@ -115,5 +116,6 @@
 <section class="card"><h2>Revisions (<?= len(revisions) ?>)</h2><div class="inside">
   <?py for r in revisions[:10]: ?><div>Revision <?= r.revision ?> — <?= r.title ?> <span class="muted">(<?= r.change_note or 'Updated' ?>, <?= (r.created_at or '')[:16] ?>)</span></div><?py end ?>
 </div></section>
+<?=! locals().get("notes_html", "") ?>
 <?py end ?>
 <?py endblock ?>

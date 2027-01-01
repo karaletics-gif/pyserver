@@ -457,10 +457,21 @@ def register_admin_routes(router, render, flash_redirect, loader, plugin_loader=
         others_cap = "edit_others_pages" if post_type == "page" else "edit_others_posts"
         can_edit_others = can(request.user, others_cap)
         authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
+        autosave_html = ""
+        notes_html = ""
+        if item and item.id:
+            from blocks.csrf import csrf_token_for
+            from cms.content.editor_ui import render_autosave_ui, render_notes_panel
+            from cms.content.service import get_latest_autosave
+            _csrf = csrf_token_for(request)
+            autosave_html = render_autosave_ui(item, get_latest_autosave(item.id, request.user.id), _csrf)
+            _names = {u.id: (u.display_name or u.name) for u in QuerySet(User).all()}
+            notes_html = render_notes_panel(item.id, _csrf, author_names=_names)
         return page(
             request, "post_edit.html", type_key(post_type), sub, item=item, form=form,
             error=error, can_publish=can(request.user, "publish_pages" if post_type == "page" else "publish_posts"),
             can_edit_others=can_edit_others, authors_list=authors_list,
+            autosave_html=autosave_html, notes_html=notes_html,
             post_type=post_type, type_singular=config_type["singular"],
             media_items=media_items,
             featured_id=get_featured_image_id(item.id) if item else None,

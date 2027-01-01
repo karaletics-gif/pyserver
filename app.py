@@ -383,12 +383,23 @@ def _editor_ctx(request, post=None, editing=False, error=None,
     media_items = QuerySet(Post).filter(content_type="attachment").order_by("-created_at").all()
     can_edit_others = can(request.user, "edit_others_posts")
     authors_list = QuerySet(User).order_by("name").all() if can_edit_others else []
+    autosave_html = ""
+    notes_html = ""
+    if editing and post and post.id:
+        from cms.content.editor_ui import render_autosave_ui, render_notes_panel
+        from cms.content.service import get_latest_autosave
+        _csrf = csrf_token_for(request)
+        autosave_html = render_autosave_ui(post, get_latest_autosave(post.id, request.user.id), _csrf)
+        _names = {u.id: (u.display_name or u.name) for u in QuerySet(User).all()}
+        notes_html = render_notes_panel(post.id, _csrf, author_names=_names)
     return {
         "post": post, "editing": editing, "revisions": revisions,
         "can_publish": can(request.user, "publish_post"),
         "can_delete":  can(request.user, "delete_post"),
         "can_edit_others": can_edit_others,
         "authors_list": authors_list,
+        "autosave_html": autosave_html,
+        "notes_html": notes_html,
         "error": error, "flash_ok": flash_ok,
         "form_title": form_title, "form_body": form_body,
         "all_categories": all_cats,
@@ -617,7 +628,9 @@ def autosave_post_route(request: Request, slug: str) -> Response:
     try:
         post = get_post_by_slug(slug)
     except NotFoundError:
-        return Response.json({"ok": False, "error": "Post not found."}, status=404)
+        post = QuerySet(Post).filter(slug=slug).first()
+        if post is None:
+            return Response.json({"ok": False, "error": "Post not found."}, status=404)
     if not can(request.user, "edit_post", post):
         return Response.json({"ok": False, "error": "Forbidden."}, status=403)
     raw = request.json if isinstance(request.json, dict) else request.form

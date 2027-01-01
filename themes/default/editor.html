@@ -15,6 +15,7 @@
 <h1><?py if editing: ?>Edit post<?py else: ?>New post<?py end ?></h1>
 <?py if error: ?><p class="error"><?= error ?></p><?py end ?>
 <?py if flash_ok: ?><p><?= flash_ok ?></p><?py end ?>
+<?=! locals().get("autosave_html", "") ?>
 <form method="POST" action="<?py if editing: ?>/posts/<?= post.slug ?>/edit<?py else: ?>/posts/new<?py end ?>">
 <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
 <label for="title">Title</label><input id="title" name="title" required value="<?py if editing: ?><?= post.title ?><?py else: ?><?= form_title ?><?py end ?>">
@@ -87,6 +88,7 @@
 </form>
 <?py if editing and can_delete: ?><form method="POST" action="/posts/<?= post.slug ?>/trash" style="display:inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Move to Trash</button></form> <form method="POST" action="/posts/<?= post.slug ?>/delete" style="display:inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Delete post</button></form><?py end ?>
 <?py if editing and revisions: ?><h2>Revision history</h2><?py for revision in revisions: ?><form method="POST" action="/posts/<?= post.slug ?>/restore"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="revision" value="<?= revision.revision ?>"><button>Restore revision <?= revision.revision ?> — <?= revision.title ?> (<?= revision.change_note or 'Updated' ?>, <?= (revision.created_at or '')[:16] ?>)</button></form><?py end ?><?py end ?>
+<?=! locals().get("notes_html", "") ?>
 </main>
 <footer><?=! theme_footer ?></footer>
 </body>
