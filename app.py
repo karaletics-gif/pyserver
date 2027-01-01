@@ -1365,8 +1365,15 @@ from blocks.plugin_loader import PluginLoader
 PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "plugins")
 MU_PLUGINS_DIR = os.path.join(os.path.dirname(__file__), "mu-plugins")
 DROPINS_DIR = os.path.join(os.path.dirname(__file__), "dropins")
-from blocks.cache import load_object_cache_dropin
+from blocks.cache import (
+    PageCacheMiddleware,
+    load_advanced_cache_dropin,
+    load_object_cache_dropin,
+    register_page_cache_invalidation,
+)
 load_object_cache_dropin(DROPINS_DIR)
+load_advanced_cache_dropin(DROPINS_DIR)
+register_page_cache_invalidation(hooks)
 from blocks.audit import register_audit_hooks
 from modules.auth.two_factor import register_2fa_hook
 register_audit_hooks(hooks)
@@ -1563,7 +1570,7 @@ class _MaintenanceMiddleware:
         return self._inner.dispatch(request)
 
 from modules.api.wp_v2 import APICORSMiddleware
-auth   = AuthMiddleware(APICORSMiddleware(_MaintenanceMiddleware(router)))
+auth   = AuthMiddleware(APICORSMiddleware(_MaintenanceMiddleware(PageCacheMiddleware(router))))
 logged = LoggingMiddleware(auth)
 server = Server(logged, host=config.HOST, port=config.PORT)
 

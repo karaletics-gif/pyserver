@@ -1,0 +1,21 @@
+[Unit]
+Description=PyServer CMS (Gunicorn WSGI)
+After=network.target mysql.service redis.service
+
+[Service]
+Type=notify
+User=pyserver
+Group=pyserver
+WorkingDirectory=/opt/pyserver
+EnvironmentFile=/opt/pyserver/.env
+ExecStart=/opt/pyserver/.venv/bin/gunicorn -c /opt/pyserver/gunicorn.conf.py app:wsgi_app
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/pyserver/uploads /opt/pyserver/instance
+
+[Install]
+WantedBy=multi-user.target

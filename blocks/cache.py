@@ -317,3 +317,120 @@ def purge_expired_transients(*, now: float | None = None) -> int:
     for name in expired_names:
         delete_transient(name)
     return len(expired_names)
+
+
+# ── Full-Page Cache Drop-In (advanced-cache.py) & Middleware ─────────────────
+
+_page_cache_ttl: int = 0
+_page_cache_dropin_loaded = False
+_PAGE_CACHE_SKIP_PREFIXES = (
+    "/py-admin", "/admin", "/login", "/py-login", "/logout", "/register",
+    "/forgot-password", "/reset-password", "/account/", "/dashboard",
+    "/api/", "/wp-json", "/py-cron.py", "/xmlrpc.php", "/posts/new",
+)
+
+
+def set_page_cache_ttl(ttl: int) -> None:
+    global _page_cache_ttl
+    _page_cache_ttl = max(0, int(ttl))
+
+
+def get_page_cache_ttl() -> int:
+    return _page_cache_ttl
+
+
+def invalidate_page_cache(*_args, **_kwargs) -> int:
+    return wp_cache_flush(group="page_cache")
+
+
+def load_advanced_cache_dropin(dropins_dir: str | Path | None) -> bool:
+    """
+    Load optional dropins/advanced-cache.py (or honor PAGE_CACHE_TTL env var).
+    A drop-in may define get_page_cache_ttl() -> int.
+    """
+    import os
+    global _page_cache_dropin_loaded
+    env_ttl = os.environ.get("PAGE_CACHE_TTL", "")
+    if env_ttl:
+        try:
+            set_page_cache_ttl(int(env_ttl))
+        except ValueError:
+            pass
+    if not dropins_dir:
+        return False
+    dropin = Path(dropins_dir) / "advanced-cache.py"
+    if not dropin.is_file():
+        return False
+    try:
+        spec = importlib.util.spec_from_file_location("pyserver_dropin_advanced_cache", str(dropin))
+        if spec is None or spec.loader is None:
+            return False
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if hasattr(mod, "get_page_cache_ttl"):
+            set_page_cache_ttl(int(mod.get_page_cache_ttl() or 0))
+        _page_cache_dropin_loaded = True
+        log.info(f"Loaded advanced-cache drop-in (ttl={_page_cache_ttl}s)")
+        return True
+    except Exception as exc:
+        log.error(f"advanced-cache.py drop-in failed: {exc}")
+    return False
+
+
+def register_page_cache_invalidation(hooks_registry) -> None:
+    for hname in ("post.saved", "post.deleted", "customizer.saved", "theme.activated", "plugin.activated", "plugin.deactivated"):
+        hooks_registry.add_hook(hname, invalidate_page_cache, priority=90)
+
+
+class PageCacheMiddleware:
+    """Optional anonymous full-page GET HTML cache backed by the active object cache."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+
+    @staticmethod
+    def _eligible(request) -> bool:
+        if _page_cache_ttl <= 0 or request.method != "GET" or request.query_string:
+            return False
+        if request.path.startswith(_PAGE_CACHE_SKIP_PREFIXES) or request.path.endswith("/edit"):
+            return False
+        cookie = request.header("Cookie", "") if hasattr(request, "header") else request.headers.get("Cookie", "")
+        if "pysess=" in cookie or "pyflash=" in cookie or (request.header("Authorization", "") if hasattr(request, "header") else ""):
+            return False
+        return True
+
+    def dispatch(self, request):
+        if not self._eligible(request):
+            return self._inner.dispatch(request)
+        from core.response import Response
+        cache_key = request.path
+        cached = wp_cache_get(cache_key, group="page_cache", default=None)
+        if isinstance(cached, dict):
+            resp = Response(
+                body=cached["body"],
+                status=cached["status"],
+                content_type=cached["content_type"],
+            )
+            resp.set_header("X-PyServer-Cache", "HIT")
+            return resp
+        resp = self._inner.dispatch(request)
+        ct = getattr(resp, "content_type", "") or ""
+        cc = (getattr(resp, "headers", {}).get("Cache-Control") or "").lower()
+        raw_cookies = list(getattr(resp, "_cookies", None) or [])
+        has_real_cookies = any(not c.startswith("pyflash=; Max-Age=0") for c in raw_cookies)
+        if (
+            getattr(resp, "status", 0) == 200
+            and "text/html" in ct
+            and not has_real_cookies
+            and "no-store" not in cc
+            and "private" not in cc
+            and isinstance(getattr(resp, "body", None), str)
+        ):
+            wp_cache_set(
+                cache_key,
+                {"body": resp.body, "status": resp.status, "content_type": ct},
+                group="page_cache",
+                ttl=_page_cache_ttl,
+            )
+            resp.set_header("X-PyServer-Cache", "MISS")
+        return resp

@@ -11,9 +11,9 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 9.2** (WCAG 2.1 AA Focus Traps, Mobile Admin Drawer & Customizer Selective Refresh).
+- **Latest Completed Phase:** **Phase 10.1** (Production Deployment Kit & Redis / Full-Page Cache Drop-Ins).
 - **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **177 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several modern subsystems remain partial or future scope.
-- **Current Test Status:** **47/47 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Current Test Status:** **48/48 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
 - **Known Environment / Verification Limitations:**
   - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
   - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
@@ -28,7 +28,8 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 9.2** | WCAG 2.1 AA Focus Traps, Mobile Admin Drawer & Selective Refresh | *(this commit)* | `templates/admin/layout.html` (`window.pyTrapFocus`, `#mobile-menu-toggle`, Escape focus restore), `templates/admin/post_edit.html` (Media Picker `role="dialog"`/`aria-modal` + focus trap), `static/admin/admin.css` (mobile `nav-open` drawer + fixed 160px RTL margin), `static/admin/customize.js` (`selectiveRefresh()` for site title, tagline, header text, copyright & logo) | `tests/smoke_phase9_a11y_ux.py` & `scripts/run_all_tests.py` PASS (47/47) | Full automated browser contrast audit (e.g. Lighthouse/axe) & menu/widget partial selective refresh remain optional enhancements. |
+| **Phase 10.1** | Production Deployment Kit & Redis / Full-Page Cache Drop-Ins | *(this commit)* | `Dockerfile`, `docker-compose.yml` (App + MySQL 8 + Redis + Nginx), `gunicorn.conf.py`, `deploy/nginx.conf`, `deploy/pyserver.service`, `dropins/object-cache.example.py` (Redis backend), `dropins/advanced-cache.example.py`, `blocks/cache.py` (`PageCacheMiddleware`, `load_advanced_cache_dropin()`, `invalidate_page_cache()`), `cms/content/models.py` (`post.saved`/`post.deleted` hooks), `app.py` | `tests/smoke_phase10_deploy_cache.py` & `scripts/run_all_tests.py` PASS (48/48) | Live Docker build, live Redis & live MySQL 8 runtime were not executed locally (no Docker/Redis/MySQL daemon in this env). |
+| **Phase 9.2** | WCAG 2.1 AA Focus Traps, Mobile Admin Drawer & Selective Refresh | `16704e0` | `templates/admin/layout.html` (`window.pyTrapFocus`, `#mobile-menu-toggle`, Escape focus restore), `templates/admin/post_edit.html` (Media Picker `role="dialog"`/`aria-modal` + focus trap), `static/admin/admin.css` (mobile `nav-open` drawer + fixed 160px RTL margin), `static/admin/customize.js` (`selectiveRefresh()` for site title, tagline, header text, copyright & logo) | `tests/smoke_phase9_a11y_ux.py` & `scripts/run_all_tests.py` PASS (47/47) | Full automated browser contrast audit (e.g. Lighthouse/axe) & menu/widget partial selective refresh remain optional enhancements. |
 | **Phase 9.1** | Dedicated Theme Template Hierarchy & Starter Style Variations | `14678e1` | `themes/default/{single,page,archive,404}.html` (using `--wp--preset--color--*` CSS variables), `themes/default/theme.json` (v3), `themes/default/styles/{midnight,warm-paper}.json` | `tests/smoke_phase9_themes.py` & `scripts/run_all_tests.py` PASS (46/46) | `themes/minimal/` still falls back to `index.html` for single/page/archive/404; `themes/default/index.html` keeps existing inline colors for backwards compatibility. |
 | **Phase 8.3** | Lightweight JS Visual Block Editor Canvas | `9012c0d` | `cms/content/editor_ui.py` (`render_block_canvas()` w/ 10 core blocks + pattern inserter, move up/down/duplicate/delete, raw-block fallback, `<!-- wp:... -->` sync into `#body`, `rich_editing` guard), `app.py`, `modules/admin/routes.py`, `templates/admin/post_edit.html`, `themes/{default,minimal}/editor.html` | `tests/smoke_phase8_block_canvas.py` & `scripts/run_all_tests.py` PASS (45/45) | Zero-dep card composer (no drag-and-drop or full Gutenberg React inspector sidebar); JS interactions not executed in headless browser here. |
 | **Phase 8.2** | FSE Frontend Template Rendering & Style Variations UI | `1e2c1c7` | `blocks/registry.py` (`core/template-part` w/ cycle guard, `core/post-title`, `core/post-content`, reading `block["_context"]`), `blocks/global_styles.py` (`render_custom_fse_template()`), `app.py` (`theme_render()` override check), `modules/admin/site_editor.py` + `templates/admin/site_editor.html` (`apply_variation`, `reset_template`, `reset_part`) | `tests/smoke_phase8_fse_frontend.py` & `scripts/run_all_tests.py` PASS (44/44) | Bundled themes still use classic `.html` files until Phase 9 adds a flagship block theme + `styles/*.json` variations. |
@@ -71,7 +72,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Test Suite Results (Re-Verified 2027-01-01)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **47/47 suites passed** (`exit 0`, ~87s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **48/48 suites passed** (`exit 0`, ~80s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
@@ -110,7 +111,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## D. Completed Feature Inventory (Summary by Domain)
 
-See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 67-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
+See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 69-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
 
 - **Core HTTP, Server & Infrastructure:** Threaded server, `PATCH`/`HEAD`/`OPTIONS`, `413` body cap, WSGI adapter, native binary responses, router regex/path wildcards, Mail API, SSRF-guarded HTTP client, DB-backed Cron scheduler.
 - **Auth, Roles & Security:** 6 roles + 40+ caps + `meta_cap`, User CRUD/bulk/reassign, self-service profile, password reset, email verification, Gravatar, User Meta UI, Application Passwords, DB-backed hashed sessions, HMAC nonces, auto-persisted `SECRET_KEY`, rate limiting, Audit Log, hardening headers + optional `CSP_POLICY`.
@@ -125,15 +126,14 @@ See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-function
 All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.md):
 - **Completed with Limitations (26 items):** [NeededToImplement.md §2](NeededToImplement.md#section-2-completed-with-limitations)
 - **Partially Implemented / Needs Verification (4 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
-- **Future Scope (15 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
+- **Future Scope (13 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
 
 ---
 
 ## F. Next Recommended Phase
 
-**Phase 10.1 — Production Deployment Kit & Redis / Full-Page Cache Drop-Ins:**
-1. Add `Dockerfile`, `docker-compose.yml` (App + MySQL 8 + Redis + Nginx), `gunicorn.conf.py`, `deploy/nginx.conf`, and `deploy/pyserver.service`.
-2. Add optional `dropins/object-cache.example.py` (Redis adapter) and wire `dropins/advanced-cache.py` hook support cleanly.
-3. Add `tests/smoke_phase10_deploy_cache.py` verifying config syntax, drop-in loading, and cache invalidation hooks.
-
-*(Followed by **Phase 10.2** — oEmbed provider/proxy, streaming/AVIF notes, & core/plugin/theme updater w/ rollback.)*
+**Phase 10.2 — oEmbed Provider/Proxy, MCP JSON-RPC Stdio Server & Safe Package Updater:**
+1. Add SSRF-guarded `/oembed/1.0/embed` & `/oembed/1.0/proxy` with transient caching.
+2. Add standalone `scripts/mcp_server.py` (JSON-RPC 2.0 over stdio exposing `blocks/abilities.py`).
+3. Optional: add SHA-256 package verifier + backup/rollback helper for core/plugin/theme updates (`/py-admin/update-core.py`).
+4. Add `tests/smoke_phase10_integrations.py` verifying oEmbed SSRF guards, caching, and MCP JSON-RPC round-trip.

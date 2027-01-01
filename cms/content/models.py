@@ -93,6 +93,19 @@ class Post(Model):
         self.post_type = self.content_type
         self.guid = self.guid or self.slug
         super().save()
+        try:
+            from cookie.hooks import hooks
+            hooks.run_hook("post.saved", self)
+        except Exception:
+            pass
+
+    def delete(self) -> None:
+        super().delete()
+        try:
+            from cookie.hooks import hooks
+            hooks.run_hook("post.deleted", self)
+        except Exception:
+            pass
 
     # ── Computed properties ───────────────────────────────────────────
 
