@@ -92,23 +92,67 @@
 
 <?py elif tool_mode == "update-core": ?>
   <?py if locals().get("verify_result"): ?>
-    <div class="notice <?py if verify_result['matched'] is False: ?>notice-error<?py else: ?>notice-success<?py end ?>">
+    <div class="notice <?py if verify_result['matched'] is False or verify_result['sig_ok'] is False: ?>notice-error<?py else: ?>notice-success<?py end ?>">
       <p>Package: <strong><?= verify_result['filename'] ?></strong> (<?= verify_result['size'] ?> bytes)<br>
       SHA-256: <code><?= verify_result['sha256'] ?></code>
-      <?py if verify_result['matched'] is True: ?><br><strong>Checksum MATCHED.</strong><?py elif verify_result['matched'] is False: ?><br><strong>Checksum MISMATCH — do not install.</strong><?py end ?></p>
+      <?py if verify_result['matched'] is True: ?><br><strong>Checksum MATCHED.</strong><?py elif verify_result['matched'] is False: ?><br><strong>Checksum MISMATCH — do not install.</strong><?py end ?>
+      <?py if verify_result['sig_ok'] is True: ?><br><strong>Signature VERIFIED:</strong> <?= verify_result['sig_detail'] ?><?py elif verify_result['sig_ok'] is False: ?><br><strong>Signature REJECTED:</strong> <?= verify_result['sig_detail'] ?><?py end ?></p>
     </div>
   <?py end ?>
-  <section class="card"><h2>System &amp; Schema Status</h2><div class="inside">
-    <p>Database Schema Version: <strong>v<?= db_version ?></strong> (Target: <strong>v<?= target_db_version ?></strong>)</p>
-    <p class="muted">Use <code>blocks/updater.py::apply_zip_update()</code> for SHA-256-verified atomic swaps with automatic rollback.</p>
+  <?py if locals().get("check_result"): ?>
+    <div class="notice <?py if check_result['update_available']: ?>notice-warning<?py else: ?>notice-success<?py end ?>">
+      <p>Channel: <code><?= check_result['channel'] ?></code> · Installed: <strong><?= check_result['current_version'] ?></strong> · Latest: <strong><?= check_result['latest_version'] or 'none' ?></strong>
+      <?py if check_result['cached']: ?> (cached)<?py end ?>
+      <?py if check_result['update_available']: ?><br>A signed update is available on GitHub Releases.<?py else: ?><br>Up to date.<?py end ?></p>
+    </div>
+  <?py end ?>
+  <section class="card"><h2>System, Channel &amp; Schema Status</h2><div class="inside">
+    <p>Core Version: <strong>v<?= core_version ?></strong> · Channel: <code><?= release_channel ?></code> · Database Schema: <strong>v<?= db_version ?></strong> (Target: <strong>v<?= target_db_version ?></strong>)</p>
+    <p class="muted">Production updates use signed, versioned GitHub Releases via <code>stage_and_apply_core_update()</code> — never <code>git pull</code> or blind ZIP extraction.</p>
+    <form method="POST" action="/py-admin/update-core.py">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <input type="hidden" name="action" value="check">
+      <button class="button" type="submit">Check GitHub Releases (Rate-Limited)</button>
+    </form>
   </div></section>
-  <section class="card"><h2>Verify Release Package Checksum (SHA-256)</h2><div class="inside">
+  <section class="card"><h2>Three-Layer Ownership Policy &amp; Trusted Keys</h2><div class="inside">
+    <p><strong>Layer 1 (Core — updatable):</strong> <code><?= ', '.join(ownership['layers']['core']['dirs']) ?></code></p>
+    <p><strong>Layer 2 (Extensions — isolated):</strong> <code><?= ', '.join(ownership['layers']['extension']['dirs']) ?></code></p>
+    <p><strong>Layer 3 (User Data — protected):</strong> <code><?= ', '.join(ownership['layers']['user_data']['dirs']) ?></code></p>
+    <p><strong>Trusted Release Keys:</strong>
+      <?py if trusted_keys: ?>
+        <?py for k in trusted_keys: ?><code><?= k['key_id'] ?></code> (<?= k['status'] ?>, fp: <?= k['fingerprint'] ?>) <?py end ?>
+      <?py else: ?>
+        <span class="muted">None configured. Set <code>PYSERVER_RELEASE_TRUSTED_KEYS</code> or create <code>instance/trusted_release_keys.json</code> (public keys only).</span>
+      <?py end ?>
+    </p>
+  </div></section>
+  <section class="card"><h2>Verify Release Package Checksum &amp; Signature</h2><div class="inside">
     <form method="POST" action="/py-admin/update-core.py" enctype="multipart/form-data">
       <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
-      <div class="form-field"><label for="package_zip">Package (.zip)</label><input type="file" id="package_zip" name="package_zip" accept=".zip" required></div>
-      <div class="form-field"><label for="expected_sha256">Expected SHA-256 (optional)</label><input type="text" id="expected_sha256" name="expected_sha256" class="regular-text" placeholder="64 hex characters"></div>
-      <button class="button button-primary" type="submit">Verify Package</button>
+      <input type="hidden" name="action" value="verify">
+      <div class="form-field"><label for="package_zip">Release Package (.zip)</label><input type="file" id="package_zip" name="package_zip" accept=".zip" required></div>
+      <div class="form-field"><label for="expected_sha256">Expected SHA-256 (optional if manifest provided)</label><input type="text" id="expected_sha256" name="expected_sha256" class="regular-text" placeholder="64 hex characters"></div>
+      <div class="form-field"><label for="manifest_json">Signed Release Manifest (JSON, optional)</label><textarea id="manifest_json" name="manifest_json" rows="6" placeholder='{"product":"pyserver","version":"1.0.1",...}'></textarea></div>
+      <button class="button button-primary" type="submit">Verify Package &amp; Signature</button>
     </form>
+  </div></section>
+  <section class="card"><h2>Update History &amp; Saved Backups</h2><div class="inside">
+    <p>Saved Pre-Update Backups: <strong><?= len(backups) ?></strong></p>
+    <table class="wp-list-table"><thead><tr><th>Time (UTC)</th><th>Layer</th><th>Target</th><th>Version</th><th>Status</th><th>Key</th><th>Message</th></tr></thead><tbody>
+      <?py for h in update_history: ?>
+      <tr>
+        <td><?= h['finished_at'] ?></td>
+        <td><code><?= h['layer'] ?></code></td>
+        <td><?= h['target_id'] ?></td>
+        <td><?= h['from_version'] ?> &rarr; <?= h['to_version'] ?></td>
+        <td><span class="status-pill<?py if h['status'] == 'success': ?> status-published<?py end ?>"><?= h['status'] ?></span></td>
+        <td><code><?= h['key_id'] or '—' ?></code></td>
+        <td><?= h['error_message'] or 'OK' ?></td>
+      </tr>
+      <?py end ?>
+      <?py if not update_history: ?><tr><td colspan="7">No update events recorded yet.</td></tr><?py end ?>
+    </tbody></table>
   </div></section>
 <?py end ?>
 <?py endblock ?>

@@ -59,6 +59,15 @@ ENABLE_XMLRPC = (get("ENABLE_XMLRPC", "false") or "").lower() in ("1", "true", "
 MULTISITE = (get("MULTISITE", "false") or "").lower() in ("1", "true", "yes")
 MAX_POST_REVISIONS = get_int("MAX_POST_REVISIONS", 0)
 SECRET_KEY = get("SECRET_KEY") or ""
+CUSTOM_DIR = Path(get("CUSTOM_DIR", "custom"))
+if not CUSTOM_DIR.is_absolute():
+    CUSTOM_DIR = BASE_DIR / CUSTOM_DIR
+BACKUPS_DIR = Path(get("BACKUPS_DIR", "backups"))
+if not BACKUPS_DIR.is_absolute():
+    BACKUPS_DIR = BASE_DIR / BACKUPS_DIR
+RELEASE_CHANNEL = (get("PYSERVER_RELEASE_CHANNEL", "stable") or "stable").lower()
+RELEASE_URL = (get("PYSERVER_RELEASE_URL", "") or "").strip()
+RELEASE_TRUSTED_KEYS = (get("PYSERVER_RELEASE_TRUSTED_KEYS", "") or "").strip()
 
 
 def db_defaults() -> dict:

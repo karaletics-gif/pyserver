@@ -120,22 +120,76 @@ def register_tools_routes(router, page, flash_redirect, loader, plugin_loader=No
     @router.any("/py-admin/update-core.py")
     @require_capability("manage_options")
     def update_core_page(request: Request) -> Response:
-        from blocks.updater import compute_sha256, verify_package_checksum
+        from blocks.release_signing import (
+            SignatureVerificationError,
+            load_default_keyring,
+            verify_manifest_signature,
+        )
+        from blocks.updater import (
+            UpdateError,
+            check_for_core_updates,
+            compute_sha256,
+            list_backups,
+            list_update_history,
+            validate_core_manifest,
+            verify_package_checksum,
+        )
+        from core.release import CORE_VERSION, DEFAULT_RELEASE_CHANNEL, get_ownership_summary
         from database.init_db import CURRENT_DB_VERSION, get_db_version
+
         error = None
         verify_result = None
+        check_result = None
+        keyring = load_default_keyring()
+
         if request.method == "POST":
-            expected = request.form.get("expected_sha256", "").strip()
-            upload = request.files.get("package_zip") if getattr(request, "files", None) else None
-            if not upload or not upload[0]:
-                error = "Choose a .zip package to verify."
+            action = request.form.get("action", "verify").strip()
+            if action == "check":
+                try:
+                    check_result = check_for_core_updates(actor=request.user)
+                except UpdateError as exc:
+                    error = str(exc)
             else:
-                actual = compute_sha256(upload[2])
-                matched = verify_package_checksum(upload[2], expected) if expected else None
-                verify_result = {"filename": upload[0], "sha256": actual, "size": len(upload[2]), "matched": matched}
+                expected = request.form.get("expected_sha256", "").strip()
+                manifest_raw = request.form.get("manifest_json", "").strip()
+                upload = request.files.get("package_zip") if getattr(request, "files", None) else None
+                if not upload or not upload[0]:
+                    error = "Choose a .zip package to verify."
+                else:
+                    actual = compute_sha256(upload[2])
+                    sig_ok = None
+                    sig_detail = ""
+                    manifest_obj = None
+                    if manifest_raw:
+                        try:
+                            manifest_obj = json.loads(manifest_raw)
+                            validate_core_manifest(manifest_obj)
+                            key = verify_manifest_signature(manifest_obj, keyring=keyring)
+                            expected = str(manifest_obj.get("sha256", "")).strip()
+                            sig_ok = True
+                            sig_detail = f"Valid Ed25519 signature (key_id={key.key_id})"
+                        except (ValueError, UpdateError, SignatureVerificationError) as exc:
+                            sig_ok = False
+                            sig_detail = str(exc)
+                    matched = verify_package_checksum(upload[2], expected) if expected else None
+                    verify_result = {
+                        "filename": upload[0],
+                        "sha256": actual,
+                        "size": len(upload[2]),
+                        "matched": matched,
+                        "sig_ok": sig_ok,
+                        "sig_detail": sig_detail,
+                    }
+
         return page(
             request, "tools_pages.html", "tools", "update-core",
-            tool_mode="update-core", page_heading="Updates & Package Verifier",
+            tool_mode="update-core", page_heading="Updates & Release Distribution",
+            core_version=CORE_VERSION, release_channel=DEFAULT_RELEASE_CHANNEL,
             db_version=get_db_version(), target_db_version=CURRENT_DB_VERSION,
+            trusted_keys=keyring.list_public_keys(),
+            ownership=get_ownership_summary(),
+            backups=list_backups(),
+            update_history=list_update_history(limit=25),
+            check_result=check_result,
             verify_result=verify_result, error=error,
         )

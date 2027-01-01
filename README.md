@@ -214,7 +214,7 @@ modules/admin/                 Admin screens, Settings API, Customizer, Widgets,
 cms/                           Content lifecycle, taxonomies, comments, media, rewrites, feeds, sitemaps, SEO, search, multisite
 blocks/                        Cache, cron, mail, HTTP client, plugins, registry, FSE, HTML API, interactivity, icons, notes, abilities, AI client, i18n, audit
 cookie/                        Template engine, hooks, KSES sanitizer, shortcodes, formatting, enqueue
-scripts/run_all_tests.py       Cross-platform runner for all 35 test suites
+scripts/run_all_tests.py       Cross-platform runner for all 50 test suites
 templates/ & themes/           Admin/account templates and bundled Default & Minimal themes
 ```
 
@@ -224,4 +224,4 @@ Beyond the core `HOST`, `PORT`, and `DB_*` variables in `.env.example`, PyServer
 
 ## Current Limitations
 
-The automated test suite and CI run against in-memory SQLite (`:memory:`), `MAIL_BACKEND=memory`, and pluggable transports — live MySQL/MariaDB, live SMTP servers, external Redis drop-ins, optional `Pillow` image transforms, optional `bcrypt`, and live external LLM providers are not exercised in automated CI. Theme files (`theme.py`) and templates execute **trusted Python with full `__builtins__`** (not sandboxed). For public production deployment, run behind TLS/reverse proxy (Apache/Nginx), set a strong `SECRET_KEY`, keep `DEBUG=false`, `DISALLOW_FILE_EDIT=true`, `DISALLOW_FILE_MODS=true`, and `ENABLE_XMLRPC=false`, and configure scheduled backups. See [PROGRESS.md](PROGRESS.md) and [NeededToImplement.md](NeededToImplement.md) for the authoritative status of all modules and pending hardening items.
+The automated test suite runs against in-memory SQLite (`:memory:`), `MAIL_BACKEND=memory`, and pluggable transports. GitHub Actions CI also runs a live `mysql:8.0` service job (`scripts/verify_mysql.py`, green in run `53078589006`). Optional `Pillow 13.0.0`, `bcrypt 5.1.0` (`$wp$2y$`), and `redis 8.2.1` (`RedisCacheBackend` client contract) were verified in an isolated install; live `docker compose up --build`, live Redis TCP, live SMTP servers, live MySQL concurrency/disconnect-drop stress, and live external LLM providers remain unexecuted in CI. Theme files (`theme.py`) and templates execute **trusted Python with full `__builtins__`** (not sandboxed). For public production deployment, run behind TLS/reverse proxy (Apache/Nginx), set a strong `SECRET_KEY`, keep `DEBUG=false`, `DISALLOW_FILE_EDIT=true`, `DISALLOW_FILE_MODS=true`, and `ENABLE_XMLRPC=false`, and configure scheduled backups. See [PROGRESS.md](PROGRESS.md) and [NeededToImplement.md](NeededToImplement.md) for the authoritative status of all modules and remaining checks.

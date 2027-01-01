@@ -4,7 +4,7 @@
 **Target Reference:** WordPress Core (7.2 "Vince" line & classic WordPress subsystems)  
 **Companion Docs:** [PROGRESS.md](PROGRESS.md) · [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · [README.md](README.md) · [docs/USER_MANUAL.md](docs/USER_MANUAL.md)
 
-> **Audit Scope Note:** This document reflects direct inspection of the PyServer repository and execution of `python scripts/run_all_tests.py` (`35/35` passing on Python `3.14.8`, SQLite `3.50.4` `:memory:` with `FTS5: OK`). `c.md` is not present in the workspace. Live MySQL/MariaDB, Redis, SMTP, `Pillow`, `bcrypt`, and live LLM API calls are not installed or reachable in this environment.
+> **Audit Scope Note:** This document reflects direct inspection of the PyServer repository, `python scripts/run_all_tests.py` (`49/49` passing on Python `3.14.8`, SQLite `3.50.4` `:memory:` with `FTS5: OK`), GitHub Actions run `53078589006` (`2870c3f`: `test (3.11)`, `test (3.12)`, and `mysql:8.0` all `success`), and isolated verification of `Pillow 13.0.0`, `bcrypt 5.1.0`, and `redis 8.2.1` client contract. `c.md` is not present in the workspace. Live `docker compose up --build` (Docker Desktop daemon stopped), live Redis TCP, live SMTP, live LLM APIs, and live MySQL concurrency/disconnect-drop stress remain unexecuted in this environment.
 
 ## Status Definitions
 
@@ -23,21 +23,21 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **72** |
+| **Completed** (§1) | **74** |
 | **Completed with Limitations** (§2) | **26** |
 | **Partially Implemented** (§3) | **1** |
 | **Pending** (§3) | **0** |
-| **Needs Verification** (§3) | **3** |
+| **Needs Verification** (§3) | **1** |
 | **Future Scope** (§4) | **10** |
 | **Total Audited** | **112** |
 
-*(Section 3 holds **4** active non-future items: 1 Partially Implemented + 0 Pending + 3 Needs Verification.)*
+*(Section 3 holds **2** active non-future items: 1 Partially Implemented + 0 Pending + 1 Needs Verification.)*
 
 ---
 
 ## Section 1: Completed Functionality
 
-*(72 features — implemented, integrated, and verified via the 49-suite test runner.)*
+*(74 features — implemented, integrated, and verified via the 49-suite test runner, live CI, and optional-extra checks.)*
 
 ### Core CMS, HTTP & Infrastructure (12)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
@@ -120,6 +120,8 @@
 70. **oEmbed 1.0 Provider & SSRF-Guarded Proxy** — `/wp-json/oembed/1.0/embed` (JSON/XML) and `/wp-json/oembed/1.0/proxy` (`edit_posts`, SSRF-blocked, KSES-sanitized, transient-cached), auto-advertised in `/wp-json/` ([blocks/oembed.py](blocks/oembed.py), [modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase10_integrations.py`).
 71. **Standalone MCP JSON-RPC 2.0 Stdio Server** — Pure-stdlib `scripts/mcp_server.py` (`initialize`, `tools/list`, `tools/call`, fail-closed permissions, optional `MCP_USER_EMAIL`) exposing `blocks/abilities.py` ([scripts/mcp_server.py](scripts/mcp_server.py), `tests/smoke_phase10_integrations.py`).
 72. **SHA-256 Package Verifier & Atomic Rollback Updater** — Constant-time checksum verification, zip-slip/symlink guards, pre-swap backup, automatic rollback on `post_verify` failure, and `/py-admin/update-core.py` screen ([blocks/updater.py](blocks/updater.py), [modules/admin/tools.py](modules/admin/tools.py), [templates/admin/tools_pages.html](templates/admin/tools_pages.html), `tests/smoke_phase10_integrations.py`).
+73. **Live MySQL 8 CI Matrix** — GitHub Actions `mysql:8.0` service job running `scripts/verify_mysql.py` (migrations, idempotent `init_db`, `conn.ping()`, `Setting.preload_autoload()`, transaction rollback, `id__in=[]`), verified green alongside `test (3.11)` and `test (3.12)` in run `53078589006` on `2870c3f` ([.github/workflows/ci.yml](.github/workflows/ci.yml), [scripts/verify_mysql.py](scripts/verify_mysql.py)).
+74. **WP 6.8+ `bcrypt` (`$wp$2y$`) Password Verification & Upgrade** — Verified against real `bcrypt 5.1.0` (`$wp$2y$` SHA-384+base64 prehash, >72-byte passwords, raw `$2y$`/`$2b$`/`$2a$`, malformed hash rejection, `needs_rehash()`, and end-to-end `login()` auto-upgrade to `pbkdf2$`) ([modules/auth/passwords.py](modules/auth/passwords.py), [modules/auth/service.py](modules/auth/service.py)).
 
 ---
 
@@ -129,11 +131,11 @@
 
 | # | Feature | What Works | Missing / Restricted | Why Limitation Exists | Production Impact | Further Work Needed |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Media Image Processing (`Pillow`)** | `YYYY/MM` storage, magic-byte validation, pure-Python dimensions, `get_attachment_image()`, edit UI | Thumbnail/medium/large resizing, WebP conversion, crop/rotate/flip are inactive unless `Pillow` is installed | `Pillow` is an optional dependency (`PIL: False` in this env) | Medium (full-size uploads served) | Install `Pillow` and add resize/edit test in CI |
+| 1 | **Media Image Processing (`Pillow`)** | `YYYY/MM` storage, magic-byte validation, pure-Python dimensions, `get_attachment_image()`, edit UI; full `Pillow 13.0.0` pipeline (`big_image_size_threshold` downscale, EXIF transpose, thumb/med/large, `srcset`, RGBA PNG, WebP, rotate/flip/crop, delete cleanup) verified in isolated install | Inactive unless optional `Pillow` is installed (not in default `requirements.txt` / `.venv`) | `Pillow` is kept optional for a minimal core install | Medium (full-size uploads served when absent) | Optionally add `requirements-optional.txt` + CI job |
 | 2 | **Mail API (`blocks/mail.py`)** | `smtplib` STARTTLS/SSL/plain, `log`/`memory` backends, header-injection guard, attachments | Live SMTP server delivery not exercised in automated tests | No SMTP server available in CI/sandbox | Medium (test before prod) | Smoke-test against Mailpit/SMTP staging |
 | 3 | **Persistent DB Session Store** | SHA-256 `token_hash` in `sessions`, survives restarts, enforces both sliding `idle_ttl` and absolute `ttl` (Phase 6.2) | Single-table DB store (no Redis session adapter yet) | Stdlib DB-first design | Low | Optional Redis adapter in Phase 10 |
 | 4 | **Plugin Drop-Ins** | `discover_dropins()` lists all 5 slots; `dropins/object-cache.py` & `dropins/advanced-cache.py` load at startup (Phase 10.1) | `db.py`, `maintenance.py`, and `fatal-error-handler.py` are discovery-only | Only cache drop-in hooks wired in `app.py` | Low | Wire remaining slots only if custom drop-ins needed |
-| 5 | **Object Cache Backend** | Thread-safe LRU/TTL `MemoryCacheBackend` + `dropins/object-cache.example.py` Redis adapter (Phase 10.1) | `redis` package not installed in this env (live Redis unverified locally) | Single-process stdlib default | Medium for multi-worker | Verify Redis drop-in under Docker Compose staging |
+| 5 | **Object Cache Backend** | Thread-safe LRU/TTL `MemoryCacheBackend` + `dropins/object-cache.example.py` Redis adapter (Phase 10.1); `redis 8.2.1` client signatures & CRUD/flush/stats contract verified against in-memory fake | Live Redis TCP server integration not executed locally (no `redis-server` and Docker Desktop daemon stopped) | Single-process stdlib default | Medium for multi-worker | Run `docker compose up --build` and verify live Redis TCP in staging |
 | 6 | **Search (FTS5 / `LIKE`)** | SQLite FTS5 (`bm25` + auto-sync triggers + sanitizer) + `LIKE` fallback across posts & pages | No MySQL `FULLTEXT` index; does not index taxonomy term names in FTS5 | SQLite FTS5 is unavailable on MySQL | Low–Medium on MySQL | Add MySQL `FULLTEXT` migration in Phase 10 |
 | 7 | **WXR 1.2 Export & Import** | Exports/imports posts, pages, authors, categories, tags, `postmeta`; XXE-guarded | No media attachment download during import; no RSS/Markdown/CSV importers | Deliberate minimal WXR scope + SSRF caution | Low | Optional WXR attachment fetch & CSV importer |
 | 8 | **GDPR Personal Data Export** | Immediate JSON export (omits `_application_passwords`) + `privacy.export_personal_data` filter | No `user_request` email-confirmation queue or ZIP/HTML bundle | Immediate admin export implemented first | Low | Add email confirmation workflow only if legally required |
@@ -160,13 +162,11 @@
 
 ## Section 3: Pending Implementation
 
-*(4 genuinely incomplete items: 1 Partially Implemented + 0 Pending + 3 Needs Verification.)*
+*(2 genuinely incomplete items: 1 Partially Implemented + 0 Pending + 1 Needs Verification.)*
 
 | Feature | Current Status | Priority | Dependencies | Current Implementation | Missing Work | Acceptance Criteria | Testing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **MySQL Connection Locking, Buffering & Reconnect** | Needs Verification | P1 | `database/orm.py` | `_MySQLConnection` uses `RLock`, eager buffered cursor closing, and single reconnect retry on `errno 2006/2013/2055` outside tx (Phase 6.1 mock-verified) | Confirm against live MySQL 8 server via CI job | Concurrent threaded requests & idle-drop recovery succeed on real MySQL/MariaDB | `tests/smoke_phase6_db_reliability.py` (mock) + `scripts/verify_mysql.py` (CI) |
-| **Live MySQL/MariaDB CI Matrix** | Needs Verification | P1 | `.github/workflows/ci.yml` | `mysql:8.0` service job + `scripts/verify_mysql.py` added in Phase 6.1 | Inspect first live GitHub Actions `mysql` job execution | CI `mysql` job passes green on GitHub Actions | GitHub Actions workflow run |
-| **WP 6.8+ `bcrypt` (`$wp$2y$`) Verification** | Needs Verification | P2 | `modules/auth/passwords.py` | `_verify_wp_bcrypt()` written; skips gracefully when `bcrypt` missing | Install `bcrypt` in an optional extra (`requirements-bcrypt.txt`) and run vector tests against real `$wp$2y$` hashes | Real WP 6.8+ `$wp$2y$` hash verifies and upgrades to PBKDF2 | Unit test with real `bcrypt` installed |
+| **MySQL Connection Locking, Buffering & Reconnect** | Needs Verification | P1 | `database/orm.py` | `_MySQLConnection` uses `RLock`, eager buffered cursor closing, and single reconnect retry on `errno 2006/2013/2055` outside tx (Phase 6.1 mock-verified; live `mysql:8.0` CI passed migrations, `ping()`, `preload_autoload()`, rollback & `id__in=[]` in run `53078589006`) | Exercise concurrent threaded queries & forced idle-drop (`errno 2006`) reconnect on live MySQL 8 | Concurrent threaded requests & idle-drop recovery succeed on real MySQL/MariaDB | `tests/smoke_phase6_db_reliability.py` (mock) + extend `scripts/verify_mysql.py` (CI) |
 | **Multisite Runtime Middleware & Per-Site Table Prefixing** | Partially Implemented | P2 (P4 if unused) | `cms/multisite.py`, `database/orm.py` | 5 global tables, `resolve_site()`, `switch_site()`, signups, `/py-admin/network/sites.py` | Wire `resolve_site()` middleware when `MULTISITE=true`, add dedicated `super_admin` cap, and isolate tables by `blog_id` prefix if full multi-tenancy is required | Two sites under one process read/write separate post/option sets | Multi-site isolation smoke test |
 
 ---

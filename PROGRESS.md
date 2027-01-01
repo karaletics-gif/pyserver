@@ -11,12 +11,13 @@
 ## A. Project Overview
 
 - **Current Development Stage:** Feature-complete baseline through Phase 5.2; transitioning to **production hardening, runtime wiring completion, and live-environment verification**.
-- **Latest Completed Phase:** **Phase 10.2** (oEmbed Provider/Proxy, MCP Stdio Server & Safe Package Updater) — *All planned Phases 0–10.2 complete.*
-- **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **180 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several optional/niche features remain deferred in Future Scope and live external services (MySQL 8, Redis, SMTP, LLM APIs, `Pillow`, `bcrypt`) await staging/CI verification.
-- **Current Test Status:** **49/49 suites passing** via `python scripts/run_all_tests.py` on Python `3.14.8`, SQLite `3.50.4` (`FTS5: OK`), `DB_PATH=:memory:`.
+- **Latest Completed Phase:** **Part 13** (Production-Safe Release & Update Distribution — Three-Layer Ownership Policy, Ed25519 Signed Releases, Staged Rollback Updater & 5 Architecture Docs) — *All planned Phases 0–10.2 + Part 13 complete.*
+- **Overall Implementation Status:** PyServer implements a substantial WordPress-inspired pure-Python CMS across **180 registered HTTP routes** (`app.router._routes`, plus 5 `InstallerRouter` routes on unconfigured first run), **14 application tables at startup** (plus `sqlite_sequence` in SQLite) and **12 on-demand tables/FTS5 shadow tables** (`py_audit_log`, 5 multisite tables, and `py_posts_fts*`). It does **not** claim full 1:1 WordPress parity: several optional/niche features remain deferred in Future Scope, and live `docker compose up --build`, live Redis TCP, live SMTP, live LLM APIs, and live MySQL concurrency/disconnect-drop stress remain unexecuted here.
+- **Current Test Status:** **50/50 suites passing** locally via `python scripts/run_all_tests.py` (Python `3.14.8`, SQLite `3.50.4`, `DB_PATH=:memory:`), and **GitHub Actions CI run `53078589006` (`2870c3f`) green** across `test (3.11)`, `test (3.12)`, and `mysql` (`mysql:8.0` running `scripts/verify_mysql.py`). *(Re-push to trigger CI on the new 50th suite & tag-only release workflow.)*
 - **Known Environment / Verification Limitations:**
-  - `mysql-connector-python 26.7.0` is installed, but **no live MySQL/MariaDB server** is executed in automated tests or CI.
-  - `Pillow` (`PIL`), `bcrypt`, and `redis` are **not installed** in this environment (`PIL: False`, `bcrypt: False`, `redis: False`).
+  - `mysql-connector-python 26.7.0` is installed and live `mysql:8.0` CI (`53078589006`) passed `scripts/verify_mysql.py` (migrations, idempotent `init_db`, `ping()`, `preload_autoload()`, rollback, `id__in=[]`), though **concurrent threaded stress & forced `errno 2006` disconnect-drop recovery** on live MySQL 8 have not yet been executed.
+  - `Pillow 13.0.0` (image resize/downscale/EXIF/WebP/rotate/flip/crop/delete), `bcrypt 5.1.0` (WP 6.8+ `$wp$2y$` + >72B prehash + raw `$2y$`/`$2b$`/`$2a$` + login upgrade to `pbkdf2$`), and `redis 8.2.1` (`RedisCacheBackend` signatures/contract against in-memory fake) were verified in an isolated scratch install; they remain **optional** (not installed in default `.venv` or `requirements.txt`).
+  - `docker compose config --quiet` passed (`exit 0`, Compose `v5.5.1`) and `py_compile` passed for drop-ins/scripts, but `docker compose up --build` and live Redis TCP were **not executed** because the local Docker Desktop daemon is stopped (`com.docker.service` stopped) and no local `redis-server` is installed.
   - Live SMTP delivery and live external LLM provider API calls are **not executed** in automated tests (verified via `MAIL_BACKEND=memory` and pluggable transport callbacks).
   - Binary WordPress manuals (`docs/PyServer_User_Manual.docx`, `docs/PyServer_User_Manual_2026-10-08.docx`) were not diffed during this audit.
 
@@ -28,7 +29,8 @@ All commits below were verified in `git log` and checked against the current sou
 
 | Phase | Name | Commit | Key Modules & Routes Delivered | Verification | Re-Audit Caveats / Remaining Limitations |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 10.2** | oEmbed Provider/Proxy, MCP Stdio Server & Safe Package Updater | *(this commit)* | `blocks/oembed.py` (`/wp-json/oembed/1.0/{embed,proxy}`, JSON/XML, SSRF guard, KSES sanitize, transient cache), `modules/api/wp_v2.py` (numeric namespace discovery like `oembed/1.0`), `scripts/mcp_server.py` (JSON-RPC 2.0 stdio MCP server exposing `blocks/abilities.py`), `blocks/updater.py` (`apply_zip_update()` SHA-256 verify + backup + rollback), `/py-admin/update-core.py` (`modules/admin/tools.py`, `templates/admin/tools_pages.html`, `modules/admin/menu.py`) | `tests/smoke_phase10_integrations.py` & `scripts/run_all_tests.py` PASS (49/49) | Remote update-registry client / detached cryptographic signatures not wired (local SHA-256 package verifier & atomic rollback engine ready). |
+| **Part 13** | Production-Safe Release & Update Distribution | *(this commit)* | `core/release.py` (Three-Layer ownership policy & DB table classification), `blocks/release_signing.py` (pure-Python RFC 8032 Ed25519 + multi-key `TrustedKeyring` w/ rotation/revocation), `blocks/updater.py` (`UpdateLock`, `py_update_history`, `stage_and_apply_core_update()`, online SQLite backup/restore, `rollback_core_update()`, `apply_extension_update()`, rate-limited SSRF-guarded GitHub Releases checker), `scripts/build_release.py`, `.github/workflows/release.yml` (tag-only), upgraded `/py-admin/update-core.py`, 5 docs in `docs/architecture/` | `tests/smoke_part13_release_updater.py` & `scripts/run_all_tests.py` PASS (50/50) | Official release signing key secret (`PYSERVER_RELEASE_SIGNING_KEY`) & `release` GitHub Environment must be provisioned before cutting the first signed `v1.0.0` tag; MySQL/MariaDB destructive migrations require external `db_backup_fn`/`mysqldump`. |
+| **Phase 10.2** | oEmbed Provider/Proxy, MCP Stdio Server & Safe Package Updater | `2870c3f` | `blocks/oembed.py` (`/wp-json/oembed/1.0/{embed,proxy}`, JSON/XML, SSRF guard, KSES sanitize, transient cache), `modules/api/wp_v2.py` (numeric namespace discovery like `oembed/1.0`), `scripts/mcp_server.py` (JSON-RPC 2.0 stdio MCP server exposing `blocks/abilities.py`), `blocks/updater.py` (`apply_zip_update()` SHA-256 verify + backup + rollback), `/py-admin/update-core.py` (`modules/admin/tools.py`, `templates/admin/tools_pages.html`, `modules/admin/menu.py`) | `tests/smoke_phase10_integrations.py` & `scripts/run_all_tests.py` PASS (49/49) | Superseded/extended by Part 13 (Ed25519 signing, three-layer ownership enforcement, lock, history & staged rollback). |
 | **Phase 10.1** | Production Deployment Kit & Redis / Full-Page Cache Drop-Ins | `e03ad31` | `Dockerfile`, `docker-compose.yml` (App + MySQL 8 + Redis + Nginx), `gunicorn.conf.py`, `deploy/nginx.conf`, `deploy/pyserver.service`, `dropins/object-cache.example.py` (Redis backend), `dropins/advanced-cache.example.py`, `blocks/cache.py` (`PageCacheMiddleware`, `load_advanced_cache_dropin()`, `invalidate_page_cache()`), `cms/content/models.py` (`post.saved`/`post.deleted` hooks), `app.py` | `tests/smoke_phase10_deploy_cache.py` & `scripts/run_all_tests.py` PASS (48/48) | Live Docker build, live Redis & live MySQL 8 runtime were not executed locally (no Docker/Redis/MySQL daemon in this env). |
 | **Phase 9.2** | WCAG 2.1 AA Focus Traps, Mobile Admin Drawer & Selective Refresh | `16704e0` | `templates/admin/layout.html` (`window.pyTrapFocus`, `#mobile-menu-toggle`, Escape focus restore), `templates/admin/post_edit.html` (Media Picker `role="dialog"`/`aria-modal` + focus trap), `static/admin/admin.css` (mobile `nav-open` drawer + fixed 160px RTL margin), `static/admin/customize.js` (`selectiveRefresh()` for site title, tagline, header text, copyright & logo) | `tests/smoke_phase9_a11y_ux.py` & `scripts/run_all_tests.py` PASS (47/47) | Full automated browser contrast audit (e.g. Lighthouse/axe) & menu/widget partial selective refresh remain optional enhancements. |
 | **Phase 9.1** | Dedicated Theme Template Hierarchy & Starter Style Variations | `14678e1` | `themes/default/{single,page,archive,404}.html` (using `--wp--preset--color--*` CSS variables), `themes/default/theme.json` (v3), `themes/default/styles/{midnight,warm-paper}.json` | `tests/smoke_phase9_themes.py` & `scripts/run_all_tests.py` PASS (46/46) | `themes/minimal/` still falls back to `index.html` for single/page/archive/404; `themes/default/index.html` keeps existing inline colors for backwards compatibility. |
@@ -73,16 +75,17 @@ All commits below were verified in `git log` and checked against the current sou
 
 ### Test Suite Results (Re-Verified 2027-01-01)
 - **Baseline Audit Command:** `python scripts/run_all_tests.py`
-- **Result:** **49/49 suites passed** (`exit 0`, ~81s on Windows, Python `3.14.8`, `DB_PATH=:memory:`).
+- **Result:** **50/50 suites passed** (`exit 0`, Windows, Python `3.14.8`, `DB_PATH=:memory:`).
 - **Working Tree Cleanliness:** Verified `themes/default/assets/style.css` is no longer dirtied by `test_final.py`.
 
 ### CI Status & Supported Python Versions
 - **Workflow:** `.github/workflows/ci.yml` runs `python scripts/run_all_tests.py` on push/PR to `main` (Python `3.11`/`3.12`, SQLite `:memory:`) plus a `mysql:8.0` service job running `scripts/verify_mysql.py` (Python `3.12`).
-- **Gap:** Python `3.13`/`3.14` (local dev version) is not in the matrix, and remote GitHub Actions run status for the new MySQL job has not yet been inspected here (**Needs Verification**).
+- **Latest Verified Run:** GitHub Actions run `53078589006` (`2870c3f`, `2027-01-01`) — `test (3.11)`: **success**, `test (3.12)`: **success**, `mysql` (`mysql:8.0`): **success**.
+- **Gap:** Python `3.13`/`3.14` (local dev version) is not in the CI matrix.
 
 ### Database Compatibility Status
 - **SQLite (`:memory:` / dev file):** Verified (`3.50.4`, FTS5 compiled and active).
-- **MySQL / MariaDB:** `mysql-connector-python 26.7.0` is installed and literal-safe SQL translation + installer unit tests pass against mocks, **but live MySQL/MariaDB integration has NOT been verified in this environment**.
+- **MySQL / MariaDB:** `mysql-connector-python 26.7.0` is installed and live `mysql:8.0` CI (`53078589006`) passed `scripts/verify_mysql.py` (migrations, idempotent `init_db`, `ping()`, `Setting.preload_autoload()`, transaction rollback, `id__in=[]`). Concurrent threaded stress and forced disconnect-drop (`errno 2006`) recovery on live MySQL 8 remain unexecuted.
 - **ORM Status:** `_MySQLConnection` now uses `RLock` thread serialization, eager buffered cursor closing (when `with_rows` is explicitly boolean), and single reconnect retry on disconnect `errno 2006/2013/2055` outside active transactions; `init_db.py` tracks `py_options.db_version` (`CURRENT_DB_VERSION = 2`) with v2 lookup indexes; `QuerySet` now supports composable `Q` (`AND`/`OR`/`NOT`), `join()`, `distinct()`, `meta_query()`, and `tax_query()` (Phase 7.1). Remaining minor item: eliminating the 2-write insert in `PyModel.save()`.
 
 ### Security Status
@@ -112,7 +115,7 @@ All commits below were verified in `git log` and checked against the current sou
 
 ## D. Completed Feature Inventory (Summary by Domain)
 
-See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 72-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
+See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-functionality) for the full 74-item verified **Completed** table and [§2](NeededToImplement.md#section-2-completed-with-limitations) for all 26 **Completed with Limitations** entries:
 
 - **Core HTTP, Server & Infrastructure:** Threaded server, `PATCH`/`HEAD`/`OPTIONS`, `413` body cap, WSGI adapter, native binary responses, router regex/path wildcards, Mail API, SSRF-guarded HTTP client, DB-backed Cron scheduler.
 - **Auth, Roles & Security:** 6 roles + 40+ caps + `meta_cap`, User CRUD/bulk/reassign, self-service profile, password reset, email verification, Gravatar, User Meta UI, Application Passwords, DB-backed hashed sessions, HMAC nonces, auto-persisted `SECRET_KEY`, rate limiting, Audit Log, hardening headers + optional `CSP_POLICY`.
@@ -126,14 +129,14 @@ See [NeededToImplement.md §1](NeededToImplement.md#section-1-completed-function
 
 All genuinely open work is tracked in [NeededToImplement.md](NeededToImplement.md):
 - **Completed with Limitations (26 items):** [NeededToImplement.md §2](NeededToImplement.md#section-2-completed-with-limitations)
-- **Partially Implemented / Needs Verification (4 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
+- **Partially Implemented / Needs Verification (2 items; 0 Pending):** [NeededToImplement.md §3](NeededToImplement.md#section-3-pending-implementation)
 - **Future Scope (10 optional items):** [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope)
 
 ---
 
 ## F. Post-Roadmap Verification & Optional Next Steps
 
-All planned milestones **Phases 0–10.2** are complete (`0` Pending items). Remaining operational checks and optional extensions:
-1. Verify the live `mysql:8.0` CI job in GitHub Actions and run `docker compose up --build` against MySQL 8 + Redis + Nginx in staging.
-2. Optionally add CI extras for `Pillow` image processing and real WP 6.8+ `$wp$2y$` `bcrypt` test vectors.
+All planned milestones **Phases 0–10.2** are complete (`0` Pending items). Live `mysql:8.0` CI (`53078589006`), `Pillow 13.0.0`, `bcrypt 5.1.0`, and `redis 8.2.1` client contracts are now verified. Remaining operational checks and optional extensions:
+1. Start Docker Desktop (or deploy to staging) to run `docker compose up --build` against live MySQL 8 + Redis + Nginx and verify `dropins/object-cache.example.py` over live Redis TCP.
+2. Optionally extend `scripts/verify_mysql.py` with concurrent threaded query & forced disconnect-drop (`errno 2006`) tests.
 3. Optionally pick items from [NeededToImplement.md §4](NeededToImplement.md#section-4-future-scope) (e.g. MySQL `FULLTEXT`, streaming chunked uploads, AVIF pipeline, full multi-tenant Multisite table prefixing, or DataViews overhaul).
