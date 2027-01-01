@@ -23,8 +23,8 @@
       <button class="button button-primary" type="submit">Save Template</button>
     </form>
     <hr>
-    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Source</th><th>Rev</th></tr></thead><tbody>
-      <?py for t in templates: ?><tr><td><code><?= t['slug'] ?></code></td><td><?= t['title'] ?></td><td><?= t['source'] ?></td><td><?= t['revision'] ?></td></tr><?py end ?>
+    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Source</th><th>Rev</th><th>Actions</th></tr></thead><tbody>
+      <?py for t in templates: ?><tr><td><code><?= t['slug'] ?></code></td><td><?= t['title'] ?></td><td><?= t['source'] ?></td><td><?= t['revision'] ?></td><td><?py if t['source'] == 'custom': ?><form method="POST" action="/py-admin/site-editor.py?tab=templates" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="reset_template"><input type="hidden" name="slug" value="<?= t['slug'] ?>"><button class="button-link-delete" type="submit">Reset</button></form><?py else: ?><span class="muted">—</span><?py end ?></td></tr><?py end ?>
     </tbody></table>
   </div></section>
 
@@ -40,8 +40,8 @@
       <button class="button button-primary" type="submit">Save Template Part</button>
     </form>
     <hr>
-    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Area</th><th>Source</th></tr></thead><tbody>
-      <?py for p in parts: ?><tr><td><code><?= p['slug'] ?></code></td><td><?= p['title'] ?></td><td><?= p.get('area', '') ?></td><td><?= p['source'] ?></td></tr><?py end ?>
+    <table class="wp-list-table"><thead><tr><th>Slug</th><th>Title</th><th>Area</th><th>Source</th><th>Actions</th></tr></thead><tbody>
+      <?py for p in parts: ?><tr><td><code><?= p['slug'] ?></code></td><td><?= p['title'] ?></td><td><?= p.get('area', '') ?></td><td><?= p['source'] ?></td><td><?py if p['source'] == 'custom': ?><form method="POST" action="/py-admin/site-editor.py?tab=parts" class="inline"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><input type="hidden" name="action" value="reset_part"><input type="hidden" name="slug" value="<?= p['slug'] ?>"><button class="button-link-delete" type="submit">Reset</button></form><?py else: ?><span class="muted">—</span><?py end ?></td></tr><?py end ?>
     </tbody></table>
   </div></section>
 
@@ -54,6 +54,20 @@
       <p><button class="button button-primary" type="submit">Save Global Styles</button></p>
     </form>
     <p class="muted">Revisions: <strong><?= len(revisions) ?></strong> · Style variations in active theme: <strong><?= len(variations) ?></strong></p>
+    <?py if variations: ?>
+    <h3>Theme Style Variations</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      <?py for v in variations: ?>
+      <form method="POST" action="/py-admin/site-editor.py?tab=styles" class="card" style="padding:10px 14px;margin:0;display:flex;align-items:center;gap:10px">
+        <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+        <input type="hidden" name="action" value="apply_variation">
+        <input type="hidden" name="variation_slug" value="<?= v['slug'] ?>">
+        <span><strong><?= v['title'] ?></strong> <code class="muted"><?= v['slug'] ?></code></span>
+        <button class="button" type="submit">Apply</button>
+      </form>
+      <?py end ?>
+    </div>
+    <?py end ?>
     <h3>Compiled CSS Tokens</h3>
     <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px"><?= compiled_css ?></pre>
   </div></section>

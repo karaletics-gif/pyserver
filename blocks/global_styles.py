@@ -477,3 +477,58 @@ def delete_fse_item(kind: str, id_or_slug: str | int) -> bool:
         return False
     row.delete()
     return True
+
+
+def render_custom_fse_template(
+    template_name: str,
+    ctx: dict[str, Any],
+    *,
+    hooks_registry=None,
+) -> str | None:
+    """
+    If a customized `wp_template` DB row exists for *template_name*, render it
+    through `do_blocks()` inside a valid HTML5 shell and run theme filters.
+    Returns None when no DB override is saved (so theme .html files keep rendering).
+    """
+    import html as html_lib
+    slug = (template_name or "").strip().lower()
+    if not slug or slug == "editor":
+        return None
+    row = QuerySet(Post).filter(content_type="wp_template", slug=slug, status="published").first()
+    if row is None:
+        return None
+    from blocks.i18n import html_lang, text_direction
+    from blocks.registry import do_blocks
+    from cookie.hooks import hooks as default_hooks
+    hk = hooks_registry or default_hooks
+
+    render_ctx = dict(ctx or {})
+    render_ctx = hk.apply_filters("theme.context", render_ctx)
+    render_ctx = hk.apply_filters(f"template.{slug}.context", render_ctx)
+    head_extra = hk.apply_filters("theme.head", "")
+    body_cls = hk.apply_filters("theme.body_class", "")
+    footer_extra = hk.apply_filters("theme.footer", "")
+    seo_head = render_ctx.get("seo_head", "") or ""
+    target = render_ctx.get("post") or render_ctx.get("page")
+    title = (
+        render_ctx.get("page_title")
+        or (getattr(target, "display_title", None) if target else None)
+        or render_ctx.get("site_name", "PyServer")
+    )
+    site_name = render_ctx.get("site_name", "PyServer")
+    doc_title = f"{title} · {site_name}" if title and title != site_name else site_name
+    content_html = do_blocks(row.body or "", context=render_ctx)
+    full_html = (
+        "<!DOCTYPE html>"
+        f'<html lang="{html_lib.escape(html_lang(), quote=True)}" dir="{html_lib.escape(text_direction(), quote=True)}">'
+        "<head>"
+        '<meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html_lib.escape(str(doc_title))}</title>"
+        f"{seo_head}{head_extra}"
+        "</head>"
+        f'<body class="wp-fse-template wp-template-{html_lib.escape(slug, quote=True)} {html_lib.escape(str(body_cls), quote=True)}">'
+        f"{content_html}{footer_extra}"
+        "</body></html>"
+    )
+    return hk.apply_filters("theme.html", full_html)

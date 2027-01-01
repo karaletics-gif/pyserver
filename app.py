@@ -236,9 +236,12 @@ def theme_render(template: str, request: Request, extra: dict = None) -> str:
                 if preview_theme and preview_theme in loader.discover():
                     rendered = loader.render_theme(preview_theme, template, ctx)
                 else:
-                    rendered = loader.render(template, ctx)
+                    from blocks.global_styles import render_custom_fse_template
+                    rendered = render_custom_fse_template(template, ctx, hooks_registry=hooks) or loader.render(template, ctx)
                 return _inject_admin_bar(rendered, request, template, ctx)
-    return _inject_admin_bar(loader.render(template, ctx), request, template, ctx)
+    from blocks.global_styles import render_custom_fse_template
+    rendered = render_custom_fse_template(template, ctx, hooks_registry=hooks) or loader.render(template, ctx)
+    return _inject_admin_bar(rendered, request, template, ctx)
 
 def admin_render(template: str, request: Request, extra: dict = None) -> str:
     ctx = _base_ctx(request)

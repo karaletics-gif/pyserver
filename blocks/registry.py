@@ -455,6 +455,47 @@ def _render_synced_block(attrs: dict, inner_html: str, block: dict) -> str:
     return pat.body if ctx.get("allow_unfiltered") else sanitize_html(pat.body, profile="post")
 
 
+def _render_template_part(attrs: dict[str, Any], _inner: str, block: dict[str, Any]) -> str:
+    ctx = block.get("_context") if isinstance(block.get("_context"), dict) else block
+    slug = str(attrs.get("slug") or "").strip().lower()
+    if not slug:
+        return ""
+    stack = set(ctx.get("_tpl_part_stack") or ())
+    depth = int(block.get("_depth") or 0)
+    if slug in stack or len(stack) >= _MAX_REF_DEPTH or depth >= _MAX_REF_DEPTH:
+        return ""
+    from blocks.global_styles import get_fse_item
+    part = get_fse_item("wp_template_part", slug)
+    if not part or not part.get("content"):
+        return ""
+    area = str(attrs.get("area") or part.get("area") or "").strip().lower()
+    tag = area if area in ("header", "footer", "aside", "nav") else ("aside" if area == "sidebar" else "div")
+    sub_ctx = {**ctx, "_tpl_part_stack": stack | {slug}}
+    body = do_blocks(part["content"], context=sub_ctx)
+    return f'<{tag} class="wp-block-template-part wp-block-template-part-{html_lib.escape(slug, quote=True)}">{body}</{tag}>'
+
+
+def _render_post_title(attrs: dict[str, Any], _inner: str, block: dict[str, Any]) -> str:
+    ctx = block.get("_context") if isinstance(block.get("_context"), dict) else block
+    target = ctx.get("post") or ctx.get("page")
+    if target is None:
+        return ""
+    level = max(1, min(6, int(attrs.get("level") or 1)))
+    title = html_lib.escape(getattr(target, "title", "") or "")
+    return f'<h{level} class="wp-block-post-title">{title}</h{level}>'
+
+
+def _render_post_content(_attrs: dict[str, Any], _inner: str, block: dict[str, Any]) -> str:
+    ctx = block.get("_context") if isinstance(block.get("_context"), dict) else block
+    target = ctx.get("post") or ctx.get("page")
+    if target is None:
+        return ""
+    body = getattr(target, "rendered_body", None)
+    if body is None:
+        body = getattr(target, "body", "") or ""
+    return f'<div class="wp-block-post-content">{body}</div>'
+
+
 def _register_core_blocks() -> None:
     static_specs = [
         ("core/paragraph", "Paragraph", "text"),
@@ -494,6 +535,14 @@ def _register_core_blocks() -> None:
                         render_callback=_render_archives)
     register_block_type("core/site-title", title="Site Title", category="theme",
                         render_callback=_render_site_title)
+    register_block_type("core/template-part", title="Template Part", category="theme",
+                        attributes={"slug": {"type": "string"}, "area": {"type": "string"}},
+                        render_callback=_render_template_part)
+    register_block_type("core/post-title", title="Post Title", category="theme",
+                        attributes={"level": {"type": "integer", "default": 1}},
+                        render_callback=_render_post_title)
+    register_block_type("core/post-content", title="Post Content", category="theme",
+                        render_callback=_render_post_content)
     register_block_type("core/block", title="Reusable / Synced Pattern", category="reusable",
                         attributes={"ref": {"type": "integer"}},
                         render_callback=_render_synced_block)
