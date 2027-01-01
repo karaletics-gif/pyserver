@@ -9,6 +9,7 @@
 <body class="py-admin color-scheme-<?= locals().get('admin_color_scheme', 'fresh') ?>">
 <a class="skip-link" href="#content"><?= locals().get('tr', lambda s: s)('Skip to main content') ?></a>
 <div id="adminbar" role="banner">
+  <button type="button" id="mobile-menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">&#9776;</button>
   <a class="logo" href="/py-admin/index.py" title="PyServer">Py</a>
   <?py for b in bar_left: ?>
   <span class="bar-item">
@@ -64,10 +65,49 @@
     body.classList.toggle("folded");
     localStorage.setItem(key, body.classList.contains("folded") ? "1" : "0");
   });
+  var mobBtn = document.getElementById("mobile-menu-toggle");
+  if (mobBtn) {
+    mobBtn.addEventListener("click", function () {
+      var open = body.classList.toggle("nav-open");
+      mobBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && body.classList.contains("nav-open")) {
+        body.classList.remove("nav-open");
+        mobBtn.setAttribute("aria-expanded", "false");
+        mobBtn.focus();
+      }
+    });
+  }
+  function focusables(root) {
+    return Array.prototype.filter.call(
+      root.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'),
+      function (el) { return el.offsetParent !== null || el === document.activeElement; }
+    );
+  }
+  window.pyTrapFocus = function (modal, onClose) {
+    var prev = document.activeElement;
+    function onKey(e) {
+      if (modal.hidden) return;
+      if (e.key === "Escape") { e.preventDefault(); release(); if (onClose) onClose(); return; }
+      if (e.key !== "Tab") return;
+      var items = focusables(modal);
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    function release() {
+      document.removeEventListener("keydown", onKey);
+      if (prev && typeof prev.focus === "function") prev.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return release;
+  };
   var pal = document.getElementById("py-cmd-palette");
   var inp = document.getElementById("py-cmd-input");
   var ul = document.getElementById("py-cmd-list");
-  var cmds = null;
+  var cmds = null, palRelease = null;
   function render(q) {
     ul.innerHTML = "";
     (cmds || []).filter(function (c) { return !q || c.label.toLowerCase().indexOf(q.toLowerCase()) !== -1; }).forEach(function (c) {
@@ -79,14 +119,18 @@
     });
   }
   function openPal() {
-    pal.hidden = false; pal.style.display = "flex"; inp.value = ""; inp.focus();
+    pal.hidden = false; pal.style.display = "flex"; inp.value = "";
+    palRelease = window.pyTrapFocus(pal, closePal);
+    inp.focus();
     if (cmds) return render("");
     fetch("/api/commands").then(function (r) { return r.json(); }).then(function (d) { cmds = d.data || []; render(""); });
   }
-  function closePal() { pal.hidden = true; pal.style.display = "none"; }
+  function closePal() {
+    pal.hidden = true; pal.style.display = "none";
+    if (palRelease) { var rel = palRelease; palRelease = null; rel(); }
+  }
   document.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); pal.hidden ? openPal() : closePal(); }
-    else if (e.key === "Escape" && !pal.hidden) { closePal(); }
   });
   inp.addEventListener("input", function () { render(inp.value); });
   pal.addEventListener("click", function (e) { if (e.target === pal) closePal(); });

@@ -31,7 +31,42 @@
     return data;
   }
 
+  function selectiveRefresh() {
+    var doc = frame.contentDocument;
+    if (!doc) return;
+    var fd = new FormData(form);
+    var siteName = fd.get("site_name");
+    if (siteName !== null) {
+      var brand = doc.querySelector("header a strong, .site-title a, .site-title");
+      if (brand) brand.textContent = String(siteName);
+      if (doc.title && String(siteName).trim()) doc.title = String(siteName);
+    }
+    var tagline = fd.get("site_tagline");
+    if (tagline !== null) {
+      var tagEl = doc.querySelector("main > p, .site-description");
+      if (tagEl) tagEl.textContent = String(tagline);
+    }
+    var hdrText = fd.get("cz_header_text");
+    if (hdrText !== null) {
+      var htEl = doc.querySelector(".header-text");
+      if (htEl) htEl.textContent = String(hdrText);
+    }
+    var copyText = fd.get("cz_copyright");
+    if (copyText !== null) {
+      var cpEl = doc.querySelector(".py-copyright");
+      if (cpEl) cpEl.textContent = String(copyText) || String(siteName || "");
+    }
+    var logoUrl = fd.get("cz_header_logo");
+    if (logoUrl !== null) {
+      var logoImg = doc.querySelector("header a img");
+      if (logoImg && /^(https?:\/\/|\/)/i.test(String(logoUrl).trim())) {
+        logoImg.src = String(logoUrl).trim();
+      }
+    }
+  }
+
   function livePreview() {
+    selectiveRefresh();
     fetch(body.dataset.preview, { method: "POST", body: params(), credentials: "same-origin" })
       .then(function (r) { return r.text(); })
       .then(function (css) {
@@ -55,6 +90,7 @@
     dirty = true;
     publish.disabled = false;
     status.textContent = "Draft";
+    selectiveRefresh();
     clearTimeout(timer);
     timer = setTimeout(livePreview, 250);
   }
