@@ -89,5 +89,26 @@
       <?py if not audit_events: ?><tr><td colspan="5">No audit events recorded yet.</td></tr><?py end ?>
     </tbody></table>
   </div></section>
+
+<?py elif tool_mode == "update-core": ?>
+  <?py if locals().get("verify_result"): ?>
+    <div class="notice <?py if verify_result['matched'] is False: ?>notice-error<?py else: ?>notice-success<?py end ?>">
+      <p>Package: <strong><?= verify_result['filename'] ?></strong> (<?= verify_result['size'] ?> bytes)<br>
+      SHA-256: <code><?= verify_result['sha256'] ?></code>
+      <?py if verify_result['matched'] is True: ?><br><strong>Checksum MATCHED.</strong><?py elif verify_result['matched'] is False: ?><br><strong>Checksum MISMATCH — do not install.</strong><?py end ?></p>
+    </div>
+  <?py end ?>
+  <section class="card"><h2>System &amp; Schema Status</h2><div class="inside">
+    <p>Database Schema Version: <strong>v<?= db_version ?></strong> (Target: <strong>v<?= target_db_version ?></strong>)</p>
+    <p class="muted">Use <code>blocks/updater.py::apply_zip_update()</code> for SHA-256-verified atomic swaps with automatic rollback.</p>
+  </div></section>
+  <section class="card"><h2>Verify Release Package Checksum (SHA-256)</h2><div class="inside">
+    <form method="POST" action="/py-admin/update-core.py" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="<?= csrf_token ?>">
+      <div class="form-field"><label for="package_zip">Package (.zip)</label><input type="file" id="package_zip" name="package_zip" accept=".zip" required></div>
+      <div class="form-field"><label for="expected_sha256">Expected SHA-256 (optional)</label><input type="text" id="expected_sha256" name="expected_sha256" class="regular-text" placeholder="64 hex characters"></div>
+      <button class="button button-primary" type="submit">Verify Package</button>
+    </form>
+  </div></section>
 <?py end ?>
 <?py endblock ?>

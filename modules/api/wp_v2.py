@@ -175,7 +175,10 @@ def register_wp_v2_routes(router: Router, loader=None, plugin_loader=None) -> No
             elif spec_path.startswith("/wp-json/"):
                 key = spec_path[len("/wp-json"):]
                 parts = [p for p in key.split("/") if p]
-                if len(parts) >= 2 and parts[1].startswith("v") and parts[1][1:].isdigit():
+                if len(parts) >= 2 and (
+                    (parts[1].startswith("v") and parts[1][1:].isdigit())
+                    or parts[1].replace(".", "", 1).isdigit()
+                ):
                     ns = f"{parts[0]}/{parts[1]}"
                     if ns not in namespaces:
                         namespaces.append(ns)

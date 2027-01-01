@@ -23,12 +23,12 @@
 
 | Bucket | Count |
 | --- | --- |
-| **Completed** (§1) | **69** |
+| **Completed** (§1) | **72** |
 | **Completed with Limitations** (§2) | **26** |
 | **Partially Implemented** (§3) | **1** |
 | **Pending** (§3) | **0** |
 | **Needs Verification** (§3) | **3** |
-| **Future Scope** (§4) | **13** |
+| **Future Scope** (§4) | **10** |
 | **Total Audited** | **112** |
 
 *(Section 3 holds **4** active non-future items: 1 Partially Implemented + 0 Pending + 3 Needs Verification.)*
@@ -37,7 +37,7 @@
 
 ## Section 1: Completed Functionality
 
-*(69 features — implemented, integrated, and verified via the 48-suite test runner.)*
+*(72 features — implemented, integrated, and verified via the 49-suite test runner.)*
 
 ### Core CMS, HTTP & Infrastructure (12)
 1. **Threaded HTTP Server & HTTP Methods** — `ThreadingHTTPServer`, `do_PATCH`, `do_HEAD`, `do_OPTIONS`, `Content-Length` validation, `413` `MAX_BODY_MB` cap, PEP 3333 WSGI adapter `app.wsgi_app` ([core/server.py](core/server.py), `tests/smoke_phase0.py`).
@@ -92,7 +92,7 @@
 42. **Block Bindings API** — `core/post-meta` (non-`_`) and `core/site-option` allowlist wired into `blocks/registry.py::render_block()` ([blocks/interactivity.py](blocks/interactivity.py), `tests/smoke_phase4_modern_apis.py`).
 43. **CORS Middleware & `/api/batch/v1`** — `APICORSMiddleware` (`CORS_ORIGINS`, `OPTIONS` `204`), 25 sub-request cap, path/recursion guards ([modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase3_rest_v2.py`).
 44. **Link Manager (`py_links`) & Disabled-by-Default XML-RPC** — `/py-admin/link-manager.py`, `/api/links`, `/xmlrpc.php` (`ENABLE_XMLRPC=false` → `403`, XXE-guarded when enabled) ([modules/admin/network_links.py](modules/admin/network_links.py), [modules/api/xmlrpc.py](modules/api/xmlrpc.py)).
-45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (48 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
+45. **Test Isolation, Unified Runner & SQLite CI Workflow** — `test_final.py` backup/restore, deleted `modules/posts/model.py` & `templates/home.html`, `scripts/run_all_tests.py` (49 suites), `.github/workflows/ci.yml` (Python 3.11 & 3.12).
 46. **Per-Request `autoload` Options Preload** — `AuthMiddleware.dispatch()` warms `Setting.preload_autoload()` once per request to avoid N+1 `py_options` reads and clears cache on DB switch ([cms/middleware.py](cms/middleware.py), [database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 47. **Versioned DB Migrations (`db_version`)** — `CURRENT_DB_VERSION = 2`, `register_migration()`, `run_migrations()`, idempotent skip on reboot, and core lookup indexes (`idx_py_posts_status_type`, `idx_py_comments_post_app`, `idx_py_options_autoload`) ([database/init_db.py](database/init_db.py), `tests/smoke_phase6_db_reliability.py`).
 48. **Rotating JSON-Lines Logger & Optional JSON Stdout** — Thread-safe `RotatingFileHandler` (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) + `LOG_FORMAT=json` stdout mode ([blocks/logger.py](blocks/logger.py), `tests/smoke_phase6_runtime.py`).
@@ -117,6 +117,9 @@
 67. **WCAG Modal Focus Traps, Mobile Admin Drawer & Customizer Selective Refresh** — Reusable `window.pyTrapFocus` + dialog ARIA on Command Palette & Media Picker, `#mobile-menu-toggle` `nav-open` drawer + fixed 160px RTL margin, and live `selectiveRefresh()` for title/tagline/header text/copyright/logo ([templates/admin/layout.html](templates/admin/layout.html), [templates/admin/post_edit.html](templates/admin/post_edit.html), [static/admin/admin.css](static/admin/admin.css), [static/admin/customize.js](static/admin/customize.js), `tests/smoke_phase9_a11y_ux.py`).
 68. **Full-Page Cache Drop-In (`advanced-cache.py`) & Redis Example Adapter** — `PageCacheMiddleware` (anonymous HTML `MISS`/`HIT`, skips auth/query-string/`pyflash=`, auto-invalidates on `post.saved`/`post.deleted`/`customizer.saved`/`theme.activated`), `load_advanced_cache_dropin()`, and `dropins/{object-cache,advanced-cache}.example.py` ([blocks/cache.py](blocks/cache.py), [cms/content/models.py](cms/content/models.py), [app.py](app.py), `tests/smoke_phase10_deploy_cache.py`).
 69. **Production Deployment Tooling & Packaging** — Non-root `Dockerfile`, `docker-compose.yml` (App + MySQL 8 + Redis + Nginx), `gunicorn.conf.py`, hardened `deploy/nginx.conf` & `deploy/pyserver.service` (`tests/smoke_phase10_deploy_cache.py`).
+70. **oEmbed 1.0 Provider & SSRF-Guarded Proxy** — `/wp-json/oembed/1.0/embed` (JSON/XML) and `/wp-json/oembed/1.0/proxy` (`edit_posts`, SSRF-blocked, KSES-sanitized, transient-cached), auto-advertised in `/wp-json/` ([blocks/oembed.py](blocks/oembed.py), [modules/api/wp_v2.py](modules/api/wp_v2.py), `tests/smoke_phase10_integrations.py`).
+71. **Standalone MCP JSON-RPC 2.0 Stdio Server** — Pure-stdlib `scripts/mcp_server.py` (`initialize`, `tools/list`, `tools/call`, fail-closed permissions, optional `MCP_USER_EMAIL`) exposing `blocks/abilities.py` ([scripts/mcp_server.py](scripts/mcp_server.py), `tests/smoke_phase10_integrations.py`).
+72. **SHA-256 Package Verifier & Atomic Rollback Updater** — Constant-time checksum verification, zip-slip/symlink guards, pre-swap backup, automatic rollback on `post_verify` failure, and `/py-admin/update-core.py` screen ([blocks/updater.py](blocks/updater.py), [modules/admin/tools.py](modules/admin/tools.py), [templates/admin/tools_pages.html](templates/admin/tools_pages.html), `tests/smoke_phase10_integrations.py`).
 
 ---
 
@@ -147,7 +150,7 @@
 | 19 | **Font Library** | Safe atomic `.woff2`/`.woff`/`.ttf`/`.otf` upload (5 MB), URL registration, `@font-face` CSS | No remote Google Fonts browser or font deletion cleanup of disk file | Offline-safe design | Low | Add disk file cleanup on delete + optional catalog |
 | 20 | **CLI (`pywp.py`)** | `core`, `option`, `post`, `user`, `cache`, `cron`, `maintenance`, `search-replace`, `db`, `export` (`--json`) | `db backup/restore` is SQLite-only; lacks `plugin`, `theme`, `term`, `rewrite`, `import` subcommands | Stdlib scope | Low–Medium | Expand subcommands + `mysqldump` wrapper in Phase 6 |
 | 21 | **Security Audit Log** | `py_audit_log`, captures login/failed/role change/password reset/theme activate & edit/plugin activate & deactivate/customizer/settings/GDPR, `/py-admin/audit-log.py` (Phase 6.2) | Does not yet log plugin file edits or failed CSRF/rate-limit lockouts | Minimal hook set | Low | Optional plugin-editor & lockout hooks |
-| 22 | **Abilities API (`/wp-abilities/v1/*`)** | Typed schema validation, fail-closed permissions, 5 core abilities, MCP schema export | No admin UI listing abilities; no standalone MCP JSON-RPC transport server | REST-first implementation | Low | Optional MCP stdio/HTTP adapter in Phase 10 |
+| 22 | **Abilities API (`/wp-abilities/v1/*`)** | Typed schema validation, fail-closed permissions, 5 core abilities, MCP schema export, and standalone JSON-RPC stdio server `scripts/mcp_server.py` (Phase 10.2) | No admin UI table listing abilities | REST/CLI-first design | Low | Optional admin abilities explorer |
 | 23 | **AI Client & Connectors** | Encrypted `enc1:` key store, masked UI/API, 4 providers, pluggable `transport` & `remote_post()` | Live LLM API calls not verified; default HTTP adapter uses OpenAI `/chat/completions` format (Anthropic/Google require hook/transport or provider formatter) | Offline tests use pluggable transport | Medium if calling Anthropic/Google directly | Add native Anthropic & Google HTTP formatters in Phase 10 |
 | 24 | **Accessibility (WCAG 2.1 AA)** | Skip-links, `role="banner"`, `#content`/`#main-content`, `#py-a11y-speak`, `:focus-visible`, `prefers-reduced-motion`, RTL CSS (160px fixed), `pyTrapFocus` modal traps & mobile drawer toggle (Phase 9.2) | Automated browser contrast audit (Lighthouse/axe) not yet executed in CI | No headless browser runner in CI | Low | Optional Playwright/axe check in CI |
 | 25 | **Template/Theme Execution Trust Model** | `DISALLOW_FILE_EDIT`, `DISALLOW_FILE_MODS`, AST/syntax checks, zip guards | `theme.py` & `TemplateEngine` run with full `__builtins__` (not sandboxed) | Intentional trusted-code Python architecture | High if untrusted admins exist | Document clearly; keep file-edit/mods off in hardened prod |
@@ -170,21 +173,18 @@
 
 ## Section 4: Future Scope
 
-*(13 optional enhancements and deferred improvements — not blocking core single-site CMS operation. Note: Phases 8.3–10.1 shipped the lightweight visual block composer, dedicated default theme templates/`theme.json`/variations, Customizer selective refresh JS, full-page cache drop-in + Redis example, and Docker/Gunicorn/Nginx/systemd kit.)*
+*(10 optional enhancements and deferred improvements — not blocking core single-site CMS operation. All planned Phases 0–10.2 are complete.)*
 
 1. **Full DataViews / DataForm Admin Overhaul** — Persistent grid/table/list views and schema-driven inspector sidebars (WP 6.5–7.2).
-2. **oEmbed Provider & SSRF-Guarded Proxy** — `/oembed/1.0/embed` & `/oembed/1.0/proxy` with transient caching.
-3. **Core, Theme & Plugin Auto-Updater with Rollback** — Update registry client, SHA-256 package signing/checksums, backup-before-update, maintenance flag, automatic rollback, `/py-admin/update-core.py`.
-4. **Advanced Logging & Observability (`SAVEQUERIES`)** — Dev query profiling bar, slow-query logging, OpenTelemetry/metrics hooks.
-5. **Full Multi-Tenant Multisite Sub-Apps** — Complete domain mapping, network-enabled plugin/theme controls, quotas, signup email templates.
-6. **AVIF / HEIC & Client-Side WASM Media Processing** — Browser resize/compress Web Worker + server AVIF pipeline.
-7. **Chunked / Resumable Large File Uploads** — Streaming multipart upload handler for multi-100 MB media without buffering RAM.
-8. **Advanced Image Editing UI** — Interactive crop rectangle, aspect ratios, undo/restore original, EXIF metadata viewer.
-9. **Additional Classic Widgets** — Audio, Video, Gallery, and RSS Feed widgets (beyond the 11 already shipped).
-10. **Downloadable Language Packs & Full String Catalogs** — Installer + `.po`/`.mo` importer alongside `blocks/i18n.py` JSON catalogs.
-11. **MySQL `FULLTEXT` Search & Taxonomy Indexing** — Replace `LIKE` fallback on MySQL with `FULLTEXT` indexes and term-name indexing.
-12. **MCP JSON-RPC Transport Server** — Live stdio/HTTP MCP server executing `blocks/abilities.py` abilities directly.
-13. **Legacy / Niche Features** — Post Formats, Trackbacks/Pingbacks (keep off by default), public Attachment pages toggle, Tag autocomplete chips, Database Repair screen (`repair.php`), content readability helpers (`<!--more-->`, `<!--nextpage-->`, reading time).
+2. **Advanced Logging & Observability (`SAVEQUERIES`)** — Dev query profiling bar, slow-query logging, OpenTelemetry/metrics hooks.
+3. **Full Multi-Tenant Multisite Sub-Apps** — Complete domain mapping, network-enabled plugin/theme controls, quotas, signup email templates.
+4. **AVIF / HEIC & Client-Side WASM Media Processing** — Browser resize/compress Web Worker + server AVIF pipeline.
+5. **Chunked / Resumable Large File Uploads** — Streaming multipart upload handler for multi-100 MB media without buffering RAM.
+6. **Advanced Image Editing UI** — Interactive crop rectangle, aspect ratios, undo/restore original, EXIF metadata viewer.
+7. **Additional Classic Widgets** — Audio, Video, Gallery, and RSS Feed widgets (beyond the 11 already shipped).
+8. **Downloadable Language Packs & Full String Catalogs** — Installer + `.po`/`.mo` importer alongside `blocks/i18n.py` JSON catalogs.
+9. **MySQL `FULLTEXT` Search & Taxonomy Indexing** — Replace `LIKE` fallback on MySQL with `FULLTEXT` indexes and term-name indexing.
+10. **Legacy / Niche Features** — Post Formats, Trackbacks/Pingbacks (keep off by default), public Attachment pages toggle, Tag autocomplete chips, Database Repair screen (`repair.php`), content readability helpers (`<!--more-->`, `<!--nextpage-->`, reading time).
 
 ---
 

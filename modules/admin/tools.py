@@ -116,3 +116,26 @@ def register_tools_routes(router, page, flash_redirect, loader, plugin_loader=No
             tool_mode="audit-log", page_heading="Security Audit Log",
             audit_events=events, filter_type=event_type or "",
         )
+
+    @router.any("/py-admin/update-core.py")
+    @require_capability("manage_options")
+    def update_core_page(request: Request) -> Response:
+        from blocks.updater import compute_sha256, verify_package_checksum
+        from database.init_db import CURRENT_DB_VERSION, get_db_version
+        error = None
+        verify_result = None
+        if request.method == "POST":
+            expected = request.form.get("expected_sha256", "").strip()
+            upload = request.files.get("package_zip") if getattr(request, "files", None) else None
+            if not upload or not upload[0]:
+                error = "Choose a .zip package to verify."
+            else:
+                actual = compute_sha256(upload[2])
+                matched = verify_package_checksum(upload[2], expected) if expected else None
+                verify_result = {"filename": upload[0], "sha256": actual, "size": len(upload[2]), "matched": matched}
+        return page(
+            request, "tools_pages.html", "tools", "update-core",
+            tool_mode="update-core", page_heading="Updates & Package Verifier",
+            db_version=get_db_version(), target_db_version=CURRENT_DB_VERSION,
+            verify_result=verify_result, error=error,
+        )
