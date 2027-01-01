@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "title": "Default Theme",
+  "settings": {
+    "color": {
+      "palette": [
+        { "slug": "primary", "color": "#176b58", "name": "Teal Primary" },
+        { "slug": "secondary", "color": "#2271b1", "name": "Blue Secondary" },
+        { "slug": "base", "color": "#f3f6f4", "name": "Soft Sage Base" },
+        { "slug": "contrast", "color": "#202b30", "name": "Deep Slate Contrast" }
+      ]
+    },
+    "layout": {
+      "contentSize": "760px",
+      "wideSize": "900px"
+    }
+  }
+}

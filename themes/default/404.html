@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= page_title or "Page Not Found" ?> · <?= site_name ?></title>
+    <?=! locals().get("seo_head", "") ?>
+    <style>
+        body { max-width: 900px; margin: 0 auto; padding: 24px; color: var(--wp--preset--color--contrast, #202b30); background: var(--wp--preset--color--base, #f3f6f4); font: 16px/1.6 Georgia, serif }
+        header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0; flex-wrap: wrap }
+        footer { margin-top: 48px; border-top: 1px solid #cbd5d2; border-bottom: 0 }
+        a { color: var(--wp--preset--color--primary, #176b58) }
+        .not-found-box { padding: 36px 0 }
+        input[type=search] { padding: 8px 10px; border: 1px solid #aab8b4; min-width: 220px }
+        button { padding: 8px 14px; background: var(--wp--preset--color--primary, #176b58); color: #fff; border: 0; border-radius: 4px; cursor: pointer }
+    </style>
+    <?=! theme_head ?>
+</head>
+<body class="<?= theme_body_class ?>" data-py-template="404">
+<header>
+    <a href="/"><?py if header_logo: ?><img src="<?= header_logo ?>" alt="<?= site_name ?>" style="max-height:48px;vertical-align:middle"><?py else: ?><strong><?= site_name ?></strong><?py end ?></a>
+    <nav><a href="/">Home</a> · <a href="/posts">Posts</a> · <a href="/search">Search</a></nav>
+</header>
+<main id="main-content" class="not-found-box" tabindex="-1">
+    <h1>404 — <?= page_title or "Page Not Found" ?></h1>
+    <p><?= page_message or "The page you requested could not be found. Try searching below or return home." ?></p>
+    <form method="GET" action="/search" role="search" style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0">
+        <label for="nf-q" style="position:absolute;left:-9999px">Search</label>
+        <input id="nf-q" type="search" name="q" placeholder="Search site…">
+        <button type="submit">Search</button>
+    </form>
+    <p><a href="/">Back to Home</a> · <a href="/posts">Browse Posts</a></p>
+</main>
+<footer>
+    <span class="py-copyright"><?= copyright_text or (site_name + " · Built with pure Python") ?></span>
+    <?=! theme_footer ?>
+</footer>
+</body>
+</html>

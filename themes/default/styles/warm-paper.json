@@ -1,0 +1,13 @@
+{
+  "title": "Warm Paper",
+  "settings": {
+    "color": {
+      "palette": [
+        { "slug": "primary", "color": "#9a3412", "name": "Terracotta" },
+        { "slug": "secondary", "color": "#b45309", "name": "Amber" },
+        { "slug": "base", "color": "#fdf8f0", "name": "Warm Cream" },
+        { "slug": "contrast", "color": "#2c241b", "name": "Espresso" }
+      ]
+    }
+  }
+}

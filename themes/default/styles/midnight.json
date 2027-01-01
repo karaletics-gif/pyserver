@@ -1,0 +1,13 @@
+{
+  "title": "Midnight",
+  "settings": {
+    "color": {
+      "palette": [
+        { "slug": "primary", "color": "#38bdf8", "name": "Sky Accent" },
+        { "slug": "secondary", "color": "#818cf8", "name": "Indigo" },
+        { "slug": "base", "color": "#0f172a", "name": "Midnight Slate" },
+        { "slug": "contrast", "color": "#e2e8f0", "name": "Ice Text" }
+      ]
+    }
+  }
+}

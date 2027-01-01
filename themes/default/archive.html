@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= locals().get("archive_title") or page_title or site_name ?></title>
+    <?=! locals().get("seo_head", "") ?>
+    <style>
+        body { max-width: 900px; margin: 0 auto; padding: 24px; color: var(--wp--preset--color--contrast, #202b30); background: var(--wp--preset--color--base, #f3f6f4); font: 16px/1.6 Georgia, serif }
+        header, footer { display: flex; justify-content: space-between; gap: 20px; align-items: center; border-bottom: 1px solid #cbd5d2; padding: 12px 0; flex-wrap: wrap }
+        footer { margin-top: 48px; border-top: 1px solid #cbd5d2; border-bottom: 0 }
+        a { color: var(--wp--preset--color--primary, #176b58) }
+        article { border-bottom: 1px solid #cbd5d2; padding: 18px 0 }
+        .account { display: flex; gap: 12px; align-items: center }
+        .layout-wrap { display: grid; grid-template-columns: 1fr; gap: 24px }
+        .layout-wrap.with-sidebar { grid-template-columns: minmax(0, 1fr) 240px }
+    </style>
+    <?=! theme_head ?>
+</head>
+<body class="<?= theme_body_class ?>" data-py-template="archive">
+<a class="skip-link" href="#main-content" style="position:absolute;left:-9999px;top:0;background:var(--wp--preset--color--primary,#176b58);color:#fff;padding:8px 12px;z-index:999" onfocus="this.style.left='8px'" onblur="this.style.left='-9999px'">Skip to content</a>
+<header>
+    <a href="/"><?py if header_logo: ?><img src="<?= header_logo ?>" alt="<?= site_name ?>" style="max-height:48px;vertical-align:middle"><?py else: ?><strong><?= site_name ?></strong><?py end ?></a>
+    <nav><?py if menus.get("primary"): ?><?py for m in menus["primary"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a> <?py end ?><?py else: ?><a href="/posts">Posts</a> · <a href="/search">Search</a><?py end ?></nav>
+    <?py if current_user: ?>
+        <div class="account">
+            <a href="/dashboard">Dashboard</a>
+            <?py if getattr(current_user, "role", "") == "admin": ?><a href="/py-admin">Admin</a><?py end ?>
+            <form method="POST" action="/logout"><input type="hidden" name="_csrf" value="<?= csrf_token ?>"><button>Sign out</button></form>
+        </div>
+    <?py else: ?>
+        <nav><a href="/login">Sign in</a> · <a href="/register">Register</a></nav>
+    <?py end ?>
+</header>
+<div class="layout-wrap<?py if widgets.get('sidebar'): ?> with-sidebar<?py end ?>">
+<main id="main-content" tabindex="-1">
+    <h1><?= locals().get("archive_title") or "Archive" ?></h1>
+    <?py if locals().get("archive_description"): ?><p><?= archive_description ?></p><?py end ?>
+    <?py if posts: ?>
+        <?py for item in posts: ?>
+            <article>
+                <h2><a href="/posts/<?= item.slug ?>"><?= item.title ?></a></h2>
+                <p><?= item.display_excerpt ?></p>
+            </article>
+        <?py end ?>
+    <?py else: ?>
+        <p>No published posts in this archive yet.</p>
+    <?py end ?>
+    <?py if total_pages and total_pages > 1: ?>
+        <nav aria-label="Archive pagination" style="margin-top:18px">
+            <?py if prev_page: ?><a href="<?= locals().get('archive_url', '/posts') ?>?page=<?= prev_page ?>">Previous</a> · <?py end ?>
+            Page <?= current_page ?> of <?= total_pages ?>
+            <?py if next_page: ?> · <a href="<?= locals().get('archive_url', '/posts') ?>?page=<?= next_page ?>">Next</a><?py end ?>
+        </nav>
+    <?py end ?>
+</main>
+<?py if widgets.get("sidebar"): ?><div class="sidebar"><?=! widgets["sidebar"] ?></div><?py end ?>
+</div>
+<footer>
+    <span class="py-copyright"><?= copyright_text or (site_name + " · Built with pure Python") ?></span>
+    <?py if menus.get("footer"): ?>
+        <nav class="footer-nav"><?py for m in menus["footer"]: ?><a href="<?= m['url'] ?>"><?= m['label'] ?></a><?py end ?></nav>
+    <?py elif footer_links: ?>
+        <nav class="footer-nav"><?py for item in footer_links: ?><a href="<?= item[1] ?>"><?= item[0] ?></a><?py end ?></nav>
+    <?py end ?>
+    <?=! theme_footer ?>
+</footer>
+</body>
+</html>
